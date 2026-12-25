@@ -1,0 +1,9 @@
+{
+  "/_not-found/page": "app/_not-found/page.js",
+  "/auth/login/page": "app/auth/login/page.js",
+  "/dashboard/page": "app/dashboard/page.js",
+  "/admin/setup/page": "app/admin/setup/page.js",
+  "/settings/organization/company/page": "app/settings/organization/company/page.js",
+  "/settings/organization/locations/page": "app/settings/organization/locations/page.js",
+  "/settings/account/info/page": "app/settings/account/info/page.js"
+}

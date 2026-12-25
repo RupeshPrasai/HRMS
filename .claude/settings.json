@@ -1,0 +1,24 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(Get-ChildItem -Path \"d:\\\\HRMS\" -Force)",
+      "Bash(Select-Object Name, PSIsContainer)",
+      "PowerShell(Start-Service Docker -ErrorAction SilentlyContinue)",
+      "Read(//c/Program Files/Docker/Docker/**)",
+      "PowerShell(grep postgres)",
+      "PowerShell(docker exec hrms-postgres psql -U hrms_user -c \"SELECT 1\" -d postgres)",
+      "PowerShell(docker exec hrms-postgres psql -U hrms_user -d postgres -c \"CREATE DATABASE hrms_db OWNER hrms_user;\")",
+      "PowerShell(docker exec hrms-postgres psql -U hrms_user -d hrms_db -c \"SELECT 1\")",
+      "PowerShell(docker exec hrms-postgres psql -U postgres -d hrms_db -c \"GRANT ALL PRIVILEGES ON SCHEMA public TO hrms_user; GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO hrms_user; GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO hrms_user; ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO hrms_user;\")",
+      "PowerShell(docker exec hrms-postgres psql -U hrms_user -d postgres -c \"DROP DATABASE IF EXISTS hrms_db; CREATE DATABASE hrms_db OWNER hrms_user;\")",
+      "PowerShell(docker-compose -f \"d:\\\\HRMS\\\\infrastructure\\\\docker-compose-lite.yml\" down -v)",
+      "PowerShell(docker exec hrms-postgres sh -c 'psql -U hrms_user -d hrms_db -c \"CREATE SCHEMA IF NOT EXISTS public;\"')",
+      "PowerShell(docker exec humantryx-postgres psql -U postgres -d postgres -c \"SELECT version\\(\\);\" 2>&1)",
+      "PowerShell(docker exec humantryx-postgres psql -U postgres -h localhost -d postgres -c \"CREATE DATABASE hrms_dev;\" 2>&1)",
+      "PowerShell(curl -s http://localhost:3001/api/docs)",
+      "PowerShell(Stop-Process -Id 32644 -Force -ErrorAction SilentlyContinue)",
+      "PowerShell(Start-Sleep -Seconds 15; Write-Host \"Checking frontend on port 3000...\" -ForegroundColor Cyan; try { $response = Invoke-WebRequest -Uri \"http://localhost:3000\" -UseBasicParsing -TimeoutSec 5; if \\($response.StatusCode -eq 200\\) { Write-Host \"`n✅ FRONTEND IS READY!\" -ForegroundColor Green; Write-Host \"`n📱 Open your browser and go to:\" -ForegroundColor Cyan; Write-Host \"   👉 http://localhost:3000\" -ForegroundColor Cyan; Write-Host \"`n📚 API Documentation:\" -ForegroundColor Blue; Write-Host \"   👉 http://localhost:3001/api/docs\" -ForegroundColor Blue } } catch { Write-Host \"Still compiling...\" -ForegroundColor Yellow; Get-Content \"C:\\\\Users\\\\sarwa\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\4d2a7556f00686b5\\\\be685a18-cc21-455b-a066-d3f10e44f79e\\\\tasks\\\\b9mdgh40d.output\" -Tail 20 })",
+      "PowerShell(Get-Process node -ErrorAction SilentlyContinue)"
+    ]
+  }
+}

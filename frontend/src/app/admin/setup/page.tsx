@@ -1,0 +1,309 @@
+'use client';
+
+import { useState } from 'react';
+import Link from 'next/link';
+
+const SETUP_CATEGORIES = [
+  {
+    id: 'account',
+    title: 'Account',
+    icon: '👤',
+    description: 'Manage account information, billing, and API settings.',
+    color: 'bg-blue-50 border-blue-200',
+    links: [
+      { label: 'Account Info', href: '/settings/account/info' },
+      { label: 'Billing', href: '/settings/account/billing' },
+      { label: 'ACA Settings', href: '/settings/account/aca' },
+      { label: 'iCalendar Feeds', href: '/settings/account/calendar-feeds' },
+      { label: 'Import Hours', href: '/settings/account/import-hours' },
+      { label: '2-Step Login', href: '/settings/account/2fa' },
+      { label: 'API Management', href: '/settings/account/api' },
+    ],
+  },
+  {
+    id: 'access-levels',
+    title: 'Access Levels',
+    icon: '🔑',
+    description: 'Configure user access levels and permissions.',
+    color: 'bg-red-50 border-red-200',
+    links: [
+      { label: 'Access Levels', href: '/settings/access/levels' },
+    ],
+  },
+  {
+    id: 'employee-fields',
+    title: 'Employee Fields',
+    icon: '📋',
+    description: 'Customize employee record fields.',
+    color: 'bg-purple-50 border-purple-200',
+    links: [
+      { label: 'Employee Fields', href: '/settings/employee-fields' },
+    ],
+  },
+  {
+    id: 'approvals',
+    title: 'Approvals',
+    icon: '✓',
+    description: 'Configure approval workflows and rules.',
+    color: 'bg-green-50 border-green-200',
+    links: [
+      { label: 'Approval Rules', href: '/settings/approvals' },
+    ],
+  },
+  {
+    id: 'apps',
+    title: 'Apps',
+    icon: '📱',
+    description: 'Manage connected applications and integrations.',
+    color: 'bg-blue-50 border-blue-200',
+    links: [
+      { label: 'Connected Apps', href: '/settings/apps/connected' },
+      { label: 'App Permissions', href: '/settings/apps/permissions' },
+      { label: 'API Keys', href: '/settings/apps/api-keys' },
+    ],
+  },
+  {
+    id: 'benefits',
+    title: 'Benefits',
+    icon: '💰',
+    description: 'Manage employee benefits and enrollment.',
+    color: 'bg-green-50 border-green-200',
+    links: [
+      { label: 'Benefits Plans', href: '/settings/benefits/plans' },
+      { label: 'Enrollment', href: '/settings/benefits/enrollment' },
+      { label: 'Administration', href: '/settings/benefits/admin' },
+    ],
+  },
+  {
+    id: 'company-directory',
+    title: 'Company Directory',
+    icon: '📞',
+    description: 'Configure employee directory and visibility.',
+    color: 'bg-blue-50 border-blue-200',
+    links: [
+      { label: 'Directory Settings', href: '/settings/directory/settings' },
+      { label: 'Visibility Rules', href: '/settings/directory/visibility' },
+    ],
+  },
+  {
+    id: 'email-alerts',
+    title: 'Email Alerts',
+    icon: '📧',
+    description: 'Configure automated email notifications.',
+    color: 'bg-yellow-50 border-yellow-200',
+    links: [
+      { label: 'Email Alerts', href: '/settings/email-alerts' },
+    ],
+  },
+  {
+    id: 'satisfaction',
+    title: 'Employee Satisfaction',
+    icon: '😊',
+    description: 'Manage employee feedback and surveys.',
+    color: 'bg-pink-50 border-pink-200',
+    links: [
+      { label: 'Surveys', href: '/settings/satisfaction/surveys' },
+      { label: 'Feedback Forms', href: '/settings/satisfaction/feedback' },
+    ],
+  },
+  {
+    id: 'wellbeing',
+    title: 'Employee Wellbeing',
+    icon: '❤️',
+    description: 'Manage wellness programs and resources.',
+    color: 'bg-red-50 border-red-200',
+    links: [
+      { label: 'Wellbeing Programs', href: '/settings/wellbeing/programs' },
+      { label: 'Wellness Resources', href: '/settings/wellbeing/resources' },
+    ],
+  },
+  {
+    id: 'hiring',
+    title: 'Hiring',
+    icon: '🎯',
+    description: 'Manage job postings and recruitment.',
+    color: 'bg-blue-50 border-blue-200',
+    links: [
+      { label: 'Job Postings', href: '/settings/hiring/jobs' },
+      { label: 'Application Settings', href: '/settings/hiring/applications' },
+      { label: 'Interview Process', href: '/settings/hiring/interviews' },
+      { label: 'Offer Templates', href: '/settings/hiring/offers' },
+    ],
+  },
+  {
+    id: 'holidays',
+    title: 'Holidays',
+    icon: '🎉',
+    description: 'Manage company holidays and schedules.',
+    color: 'bg-orange-50 border-orange-200',
+    links: [
+      { label: 'Holiday Calendar', href: '/settings/holidays/calendar' },
+      { label: 'Holiday Rules', href: '/settings/holidays/rules' },
+    ],
+  },
+  {
+    id: 'branding',
+    title: 'Logo & Colors',
+    icon: '🎨',
+    description: 'Customize company branding and appearance.',
+    color: 'bg-purple-50 border-purple-200',
+    links: [
+      { label: 'Company Logo', href: '/settings/branding/logo' },
+      { label: 'Theme Colors', href: '/settings/branding/colors' },
+      { label: 'Email Templates', href: '/settings/branding/email-templates' },
+    ],
+  },
+  {
+    id: 'offboarding',
+    title: 'Offboarding',
+    icon: '👋',
+    description: 'Configure employee exit procedures.',
+    color: 'bg-gray-50 border-gray-200',
+    links: [
+      { label: 'Offboarding Checklists', href: '/settings/offboarding/checklists' },
+      { label: 'Exit Interviews', href: '/settings/offboarding/exit-interviews' },
+      { label: 'Knowledge Transfer', href: '/settings/offboarding/knowledge-transfer' },
+    ],
+  },
+  {
+    id: 'onboarding',
+    title: 'Onboarding',
+    icon: '🚀',
+    description: 'Manage new employee onboarding process.',
+    color: 'bg-green-50 border-green-200',
+    links: [
+      { label: 'Onboarding Tasks', href: '/settings/onboarding/tasks' },
+      { label: 'Welcome Email', href: '/settings/onboarding/welcome' },
+      { label: 'Orientation Schedule', href: '/settings/onboarding/orientation' },
+    ],
+  },
+  {
+    id: 'payroll',
+    title: 'Payroll',
+    icon: '💵',
+    description: 'Configure payroll processing and compensation.',
+    color: 'bg-green-50 border-green-200',
+    links: [
+      { label: 'Pay Schedules', href: '/settings/payroll/schedules' },
+      { label: 'Payroll Settings', href: '/settings/payroll/settings' },
+      { label: 'Tax Settings', href: '/settings/payroll/taxes' },
+      { label: 'Deductions', href: '/settings/payroll/deductions' },
+    ],
+  },
+  {
+    id: 'org-structure',
+    title: 'Organization',
+    icon: '🏢',
+    description: 'Manage companies, divisions, branches and departments.',
+    color: 'bg-blue-50 border-blue-200',
+    links: [
+      { label: 'Company Info', href: '/settings/organization/company' },
+      { label: 'Divisions', href: '/settings/organization/divisions' },
+      { label: 'Departments', href: '/settings/organization/departments' },
+      { label: 'Locations', href: '/settings/organization/locations' },
+      { label: 'Business Units', href: '/settings/organization/business-units' },
+      { label: 'Cost Centers', href: '/settings/organization/cost-centers' },
+      { label: 'Job Families', href: '/settings/organization/job-families' },
+    ],
+  },
+  {
+    id: 'timeoff',
+    title: 'Time Off',
+    icon: '🏖️',
+    description: 'Manage leave types, policies and accrual.',
+    color: 'bg-blue-50 border-blue-200',
+    links: [
+      { label: 'Leave Types', href: '/settings/timeoff/leave-types' },
+      { label: 'Time Off Policies', href: '/settings/timeoff/policies' },
+      { label: 'Accrual Rules', href: '/settings/timeoff/accrual' },
+      { label: 'Approval Workflow', href: '/settings/timeoff/approval-workflow' },
+    ],
+  },
+];
+
+export default function SetupConfigurationPage() {
+  const [selectedCategory, setSelectedCategory] = useState(SETUP_CATEGORIES[0]);
+  const [selectedLink, setSelectedLink] = useState<{ label: string; href: string } | null>(null);
+
+  return (
+    <div className="h-[calc(100vh-72px)] flex flex-col bg-gray-50 overflow-hidden">
+      <div className="bg-white border-b border-gray-200 px-6 py-3 shrink-0">
+        <h1 className="text-xl font-bold text-gray-900">Setup & Configuration</h1>
+        <p className="text-sm text-gray-600">Configure your organization, people and HR processes.</p>
+      </div>
+
+      <main className="flex-1 min-h-0">
+        <div className="flex gap-0 h-full">
+          {/* Left Column - Categories */}
+          <div className="w-64 bg-white border border-gray-200 overflow-hidden flex flex-col">
+            <div className="px-4 py-3 border-b border-gray-200 bg-gray-50">
+              <h3 className="font-semibold text-gray-900 text-sm">Configuration</h3>
+            </div>
+            <nav className="p-2 space-y-1 overflow-y-auto flex-1">
+              {SETUP_CATEGORIES.map((category) => (
+                <button
+                  key={category.id}
+                  onClick={() => {
+                    setSelectedCategory(category);
+                    setSelectedLink(null);
+                  }}
+                  className={`w-full text-left px-3 py-2 rounded font-medium text-sm transition ${
+                    selectedCategory.id === category.id
+                      ? 'bg-blue-100 text-blue-700 border-l-4 border-blue-600'
+                      : 'text-gray-700 hover:bg-gray-100'
+                  }`}
+                >
+                  <span className="mr-2">{category.icon}</span>
+                  {category.title}
+                </button>
+              ))}
+            </nav>
+          </div>
+
+          {/* Middle Column - Submenu Items */}
+          <div className="w-80 bg-white border-t border-b border-r border-gray-200 overflow-hidden flex flex-col">
+            <div className="px-4 py-3 border-b border-gray-200 bg-gray-50">
+              <h3 className="font-semibold text-gray-900 text-sm">{selectedCategory.title}</h3>
+            </div>
+            <nav className="p-2 space-y-1 overflow-y-auto flex-1">
+              {selectedCategory.links.map((link, idx) => (
+                <button
+                  key={idx}
+                  onClick={() => setSelectedLink(link)}
+                  className={`w-full text-left block px-3 py-2 rounded font-medium text-sm transition ${
+                    selectedLink?.href === link.href
+                      ? 'bg-blue-100 text-blue-700 border-l-4 border-blue-600 pl-2'
+                      : 'text-gray-700 hover:bg-gray-100'
+                  }`}
+                >
+                  {link.label}
+                </button>
+              ))}
+            </nav>
+          </div>
+
+          {/* Right Column - Content Area with Iframe */}
+          <div className="flex-1 min-w-0 bg-white border-t border-b border-r border-gray-200 p-0 overflow-hidden">
+            {selectedLink ? (
+              <iframe
+                key={selectedLink.href}
+                src={`${selectedLink.href}?embedded=true`}
+                className="w-full h-full border-none"
+                title={selectedLink.label}
+              />
+            ) : (
+              <div className="p-8 text-center flex items-center justify-center h-full">
+                <div>
+                  <div className="text-5xl mb-4">{selectedCategory.icon}</div>
+                  <h2 className="text-2xl font-bold text-gray-900 mb-2">{selectedCategory.title}</h2>
+                  <p className="text-gray-600">{selectedCategory.description}</p>
+                  <p className="text-gray-500 mt-6">Select an item from the menu to view</p>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}

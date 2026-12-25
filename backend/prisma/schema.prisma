@@ -1,0 +1,820 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// ORGANIZATION & COMPANY MANAGEMENT
+// ============================================
+
+model Organization {
+  id                String    @id @default(cuid())
+  name              String
+  abbreviation      String?
+  description       String?
+  logo_url          String?
+  header_logo_url   String?
+  website           String?
+  email             String    @unique
+  phone             String?
+  address           String?
+  city              String?
+  state             String?
+  country           String?
+  postal_code       String?
+
+  // Organization Details
+  ownership         String?   // Private, Public, Government, NGO
+  org_size          String?   // 1-10, 10-50, 50-100, etc.
+  industry_type     String?
+  parent_company    String?
+  vat_pan_no        String?
+  registration_no   String?
+  org_head          String?
+  administrator     String?
+  established_on    DateTime?
+
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  created_by        String?
+
+  companies         Company[]
+
+  @@map("organizations")
+}
+
+model Company {
+  id                String    @id @default(cuid())
+  organization_id   String
+  name              String
+  code              String    @unique
+  description       String?
+
+  // Company Details
+  registration_number String?
+  tax_id            String?
+  industry          String?
+  business_type     String?
+
+  // Address
+  address           String?
+  city              String?
+  state             String?
+  country           String?
+  postal_code       String?
+
+  // Contact
+  email             String?
+  phone             String?
+  website           String?
+
+  // Settings
+  fiscal_year_start String? // MM-DD format
+  currency          String  @default("USD")
+  timezone          String  @default("UTC")
+
+  // Status
+  is_active         Boolean  @default(true)
+  created_at        DateTime @default(now())
+  updated_at        DateTime @updatedAt
+  created_by        String?
+
+  organization      Organization @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+  branches          Branch[]
+  departments       Department[]
+  employees         Employee[]
+  business_units    BusinessUnit[]
+  divisions         Division[]
+  locations         Location[]
+  cost_centers      CostCenter[]
+  job_families      JobFamily[]
+  jobs              Job[]
+  grades            Grade[]
+  positions         Position[]
+  organization_trees OrganizationTree[]
+
+  @@unique([organization_id, code])
+  @@map("companies")
+}
+
+model BusinessUnit {
+  id                String    @id @default(cuid())
+  company_id        String
+  name              String
+  code              String    @unique
+
+  description       String?
+  head_id           String?
+
+  effective_start   DateTime  @default(now())
+  effective_end     DateTime?
+  status            String    @default("ACTIVE") // DRAFT, ACTIVE, INACTIVE
+
+  created_by        String?
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+
+  company           Company  @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  divisions         Division[]
+
+  @@unique([company_id, code])
+  @@map("business_units")
+}
+
+model Division {
+  id                String    @id @default(cuid())
+  company_id        String
+  business_unit_id  String?
+  parent_id         String?
+
+  name              String
+  code              String    @unique
+  description       String?
+
+  head_id           String?
+  default_location_id String?
+  cost_center_id    String?
+
+  effective_start   DateTime  @default(now())
+  effective_end     DateTime?
+  status            String    @default("ACTIVE")
+
+  created_by        String?
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+
+  company           Company  @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  business_unit     BusinessUnit? @relation(fields: [business_unit_id], references: [id], onDelete: SetNull)
+  parent            Division? @relation("SubDivisions", fields: [parent_id], references: [id], onDelete: SetNull)
+  sub_divisions     Division[] @relation("SubDivisions")
+  departments       Department[]
+  cost_center       CostCenter? @relation(fields: [cost_center_id], references: [id], onDelete: SetNull)
+
+  @@unique([company_id, code])
+  @@index([parent_id])
+  @@map("divisions")
+}
+
+model Location {
+  id                String    @id @default(cuid())
+  company_id        String
+  code              String    @unique
+
+  name              String
+  location_type     String    // HEAD_OFFICE, BRANCH, FACTORY, PROJECT_OFFICE, WAREHOUSE, REMOTE, CLIENT_SITE
+
+  // Address
+  country           String
+  state             String?
+  district          String?
+  city              String
+  street_address    String?
+  postal_code       String?
+
+  // Coordinates
+  latitude          Float?
+  longitude         Float?
+
+  // Contact
+  email             String?
+  phone             String?
+  contact_person_id String?
+  location_manager_id String?
+
+  time_zone         String    @default("UTC")
+  cost_center_id    String?
+
+  effective_start   DateTime  @default(now())
+  effective_end     DateTime?
+  status            String    @default("ACTIVE")
+
+  created_by        String?
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+
+  company           Company  @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  branches          Branch[]
+  positions         Position[]
+  cost_center       CostCenter? @relation(fields: [cost_center_id], references: [id], onDelete: SetNull)
+
+  @@unique([company_id, code])
+  @@map("locations")
+}
+
+model Branch {
+  id                String    @id @default(cuid())
+  company_id        String
+  location_id       String?
+  name              String
+  code              String
+
+  // Address
+  address           String?
+  city              String?
+  state             String?
+  country           String?
+  postal_code       String?
+
+  // Contact
+  email             String?
+  phone             String?
+
+  // Status
+  is_active         Boolean  @default(true)
+  created_at        DateTime @default(now())
+  updated_at        DateTime @updatedAt
+
+  company           Company  @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  location          Location? @relation(fields: [location_id], references: [id], onDelete: SetNull)
+  departments       Department[]
+  employees         Employee[]
+
+  @@unique([company_id, code])
+  @@map("branches")
+}
+
+model CostCenter {
+  id                String    @id @default(cuid())
+  company_id        String
+  code              String    @unique
+
+  name              String
+  description       String?
+
+  effective_start   DateTime  @default(now())
+  effective_end     DateTime?
+  status            String    @default("ACTIVE")
+
+  created_by        String?
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+
+  company           Company  @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  divisions         Division[]
+  locations         Location[]
+  departments       Department[]
+
+  @@unique([company_id, code])
+  @@map("cost_centers")
+}
+
+model Department {
+  id                String    @id @default(cuid())
+  company_id        String
+  division_id       String?
+  branch_id         String?
+  parent_id         String?
+
+  name              String
+  code              String
+  description       String?
+
+  // Manager
+  manager_id        String?
+  default_location_id String?
+  cost_center_id    String?
+
+  effective_start   DateTime  @default(now())
+  effective_end     DateTime?
+  status            String    @default("ACTIVE")
+
+  created_by        String?
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+
+  company           Company  @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  division          Division? @relation(fields: [division_id], references: [id], onDelete: SetNull)
+  branch           Branch?   @relation(fields: [branch_id], references: [id], onDelete: SetNull)
+  parent            Department? @relation("SubDepartments", fields: [parent_id], references: [id], onDelete: SetNull)
+  sub_departments   Department[] @relation("SubDepartments")
+  employees         Employee[]
+  manager           Employee? @relation("ManagedDepartment", fields: [manager_id], references: [id], onDelete: SetNull)
+  positions         Position[]
+  cost_center       CostCenter? @relation(fields: [cost_center_id], references: [id], onDelete: SetNull)
+
+  @@unique([company_id, code])
+  @@index([parent_id])
+  @@index([manager_id])
+  @@index([division_id])
+  @@map("departments")
+}
+
+model JobFamily {
+  id                String    @id @default(cuid())
+  company_id        String?
+
+  code              String    @unique
+  name              String
+  description       String?
+
+  status            String    @default("ACTIVE")
+
+  created_by        String?
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+
+  company           Company? @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  jobs              Job[]
+
+  @@map("job_families")
+}
+
+model Job {
+  id                String    @id @default(cuid())
+  job_family_id     String
+  company_id        String?
+
+  code              String    @unique
+  title             String
+  description       String?
+
+  job_function      String?
+  responsibilities  String?
+  min_experience    Int?      // Years
+  max_experience    Int?
+  min_education     String?
+  required_skills   String?   // JSON array as string
+  certifications    String?   // JSON array as string
+
+  job_level         String?   // JUNIOR, INTERMEDIATE, SENIOR
+  default_grade_id  String?
+  management_level  String?   // INDIVIDUAL_CONTRIBUTOR, MANAGER, EXECUTIVE
+
+  min_salary        Float?
+  max_salary        Float?
+
+  effective_start   DateTime  @default(now())
+  effective_end     DateTime?
+  status            String    @default("ACTIVE")
+
+  created_by        String?
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+
+  job_family        JobFamily @relation(fields: [job_family_id], references: [id], onDelete: Cascade)
+  company           Company? @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  positions         Position[]
+  default_grade     Grade? @relation(fields: [default_grade_id], references: [id], onDelete: SetNull)
+
+  @@unique([company_id, code])
+  @@index([job_family_id])
+  @@map("jobs")
+}
+
+model Grade {
+  id                String    @id @default(cuid())
+  company_id        String
+
+  code              String    @unique
+  name              String
+  level             Int       // Numeric sequence
+
+  description       String?
+  category          String?   // PROFESSIONAL, MANAGEMENT, EXECUTIVE
+
+  min_salary        Float?
+  midpoint_salary   Float?
+  max_salary        Float?
+
+  currency          String    @default("USD")
+  pay_frequency     String?   // MONTHLY, ANNUAL, HOURLY
+
+  applicable_job_families String? // JSON array as string
+
+  effective_start   DateTime  @default(now())
+  effective_end     DateTime?
+  status            String    @default("ACTIVE")
+
+  created_by        String?
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+
+  company           Company  @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  positions         Position[]
+  default_jobs      Job[]
+
+  @@unique([company_id, code])
+  @@index([level])
+  @@map("grades")
+}
+
+model Position {
+  id                String    @id @default(cuid())
+  company_id        String
+  department_id     String
+  location_id       String
+  job_id            String
+  grade_id          String?
+
+  code              String    @unique
+  name              String
+
+  parent_position_id String?
+  position_manager_id String?
+
+  position_type     String    // PERMANENT, CONTRACT, TEMPORARY
+  headcount         Int       @default(1)
+  fte               Float?    @default(1.0)
+
+  min_salary        Float?
+  max_salary        Float?
+
+  hiring_status     String    // OPEN, FROZEN, FILLED, ELIMINATED
+
+  effective_start   DateTime  @default(now())
+  effective_end     DateTime?
+  status            String    @default("ACTIVE")
+
+  created_by        String?
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+
+  company           Company  @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  department        Department @relation(fields: [department_id], references: [id], onDelete: Restrict)
+  location          Location @relation(fields: [location_id], references: [id], onDelete: Restrict)
+  job               Job @relation(fields: [job_id], references: [id], onDelete: Restrict)
+  grade             Grade? @relation(fields: [grade_id], references: [id], onDelete: SetNull)
+  parent_position   Position? @relation("PositionHierarchy", fields: [parent_position_id], references: [id], onDelete: SetNull)
+  child_positions   Position[] @relation("PositionHierarchy")
+
+  employee_assignments EmployeeAssignment[]
+
+  @@unique([company_id, code])
+  @@index([department_id])
+  @@index([location_id])
+  @@index([hiring_status])
+  @@map("positions")
+}
+
+model EmployeeAssignment {
+  id                String    @id @default(cuid())
+  employee_id       String
+  position_id       String
+
+  job_id            String?
+  department_id     String?
+  location_id       String?
+  grade_id          String?
+
+  assignment_type   String    // CURRENT, HISTORICAL, PROPOSED
+
+  effective_start   DateTime
+  effective_end     DateTime?
+
+  created_by        String?
+  created_at        DateTime  @default(now())
+
+  employee          Employee  @relation(fields: [employee_id], references: [id], onDelete: Cascade)
+  position          Position  @relation(fields: [position_id], references: [id], onDelete: Restrict)
+
+  @@index([employee_id])
+  @@index([position_id])
+  @@index([assignment_type])
+  @@map("employee_assignments")
+}
+
+model OrganizationTree {
+  id                String    @id @default(cuid())
+  company_id        String
+
+  code              String    @unique
+  name              String
+  description       String?
+
+  tree_type         String    // COMPANY, DIVISION, DEPARTMENT, LOCATION, COST_CENTER, POSITION
+  current_version_id String?
+
+  effective_start   DateTime  @default(now())
+  effective_end     DateTime?
+  status            String    @default("ACTIVE") // DRAFT, ACTIVE, INACTIVE
+
+  created_by        String?
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+
+  company           Company  @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  versions          OrganizationTreeVersion[]
+
+  @@unique([company_id, code])
+  @@map("organization_trees")
+}
+
+model OrganizationTreeVersion {
+  id                String    @id @default(cuid())
+  tree_id           String
+
+  version_number    Int
+  description       String?
+
+  effective_start   DateTime
+  effective_end     DateTime?
+  status            String    @default("DRAFT") // DRAFT, ACTIVE, INACTIVE
+
+  approved_by       String?
+  approved_at       DateTime?
+
+  created_by        String?
+  created_at        DateTime  @default(now())
+
+  tree              OrganizationTree @relation(fields: [tree_id], references: [id], onDelete: Cascade)
+  nodes             OrganizationTreeNode[]
+
+  @@unique([tree_id, version_number])
+  @@index([status])
+  @@map("organization_tree_versions")
+}
+
+model OrganizationTreeNode {
+  id                String    @id @default(cuid())
+  version_id        String
+
+  parent_node_id    String?
+  object_type       String    // DIVISION, DEPARTMENT, LOCATION, etc.
+  object_id         String    // Reference to actual object
+
+  node_level        Int
+  display_name      String
+  sort_order        Int       @default(0)
+
+  tree_version      OrganizationTreeVersion @relation(fields: [version_id], references: [id], onDelete: Cascade)
+  parent_node       OrganizationTreeNode? @relation("ChildNodes", fields: [parent_node_id], references: [id], onDelete: SetNull)
+  child_nodes       OrganizationTreeNode[] @relation("ChildNodes")
+
+  @@unique([version_id, object_type, object_id])
+  @@index([version_id])
+  @@index([parent_node_id])
+  @@map("organization_tree_nodes")
+}
+
+// ============================================
+// EMPLOYEE MANAGEMENT
+// ============================================
+
+model Employee {
+  id                String    @id @default(cuid())
+  company_id        String
+  branch_id         String?
+  department_id     String
+
+  // Personal Information
+  first_name        String
+  middle_name       String?
+  last_name         String
+  email             String    @unique
+  personal_email    String?
+  phone             String?
+  mobile            String?
+  date_of_birth     DateTime?
+  gender            String?
+  nationality       String?
+  id_number         String?   // Passport, Aadhar, etc.
+  id_type           String?   // Type of ID
+
+  // Address Information
+  current_address   String?
+  current_city      String?
+  current_state     String?
+  current_country   String?
+  current_postal    String?
+  permanent_address String?
+  permanent_city    String?
+  permanent_state   String?
+  permanent_country String?
+  permanent_postal  String?
+
+  // Employment Information
+  employee_id       String    @unique
+  employment_type   String    // FULL_TIME, PART_TIME, CONTRACT, TEMPORARY
+  job_title         String
+  job_level         String?   // EXECUTIVE, SENIOR, MID, JUNIOR
+  reporting_to_id   String?   // Manager ID
+
+  // Employment Dates
+  joined_date       DateTime
+  resignation_date  DateTime?
+  resignation_reason String?
+
+  // Status
+  employment_status String  @default("ACTIVE") // ACTIVE, INACTIVE, ON_LEAVE, RESIGNED, TERMINATED
+
+  // Employment Details
+  work_location     String?
+  office_phone      String?
+  office_email      String?
+
+  // Photos & Documents
+  profile_photo_url String?
+
+  // Status & Timestamps
+  is_active         Boolean  @default(true)
+  created_at        DateTime @default(now())
+  updated_at        DateTime @updatedAt
+  created_by        String?
+
+  // Relations
+  company           Company  @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  branch           Branch?   @relation(fields: [branch_id], references: [id], onDelete: SetNull)
+  department        Department @relation(fields: [department_id], references: [id], onDelete: Restrict)
+  reporting_manager Employee? @relation("ReportingManager", fields: [reporting_to_id], references: [id], onDelete: SetNull)
+  direct_reports    Employee[] @relation("ReportingManager")
+  managed_department Department[] @relation("ManagedDepartment")
+
+  // Employment history
+  employment_history EmploymentHistory[]
+  employee_assignments EmployeeAssignment[]
+
+  // Documents & Files
+  documents         Document[]
+
+  // Contacts & Relations
+  emergency_contacts EmergencyContact[]
+  family_members    FamilyMember[]
+
+  @@unique([company_id, employee_id])
+  @@index([reporting_to_id])
+  @@index([department_id])
+  @@index([employment_status])
+  @@map("employees")
+}
+
+model EmploymentHistory {
+  id                String    @id @default(cuid())
+  employee_id       String
+
+  job_title         String
+  department_id     String?
+  job_level         String?
+  employment_type   String?
+  employment_status String?
+
+  start_date        DateTime
+  end_date          DateTime?
+
+  reason_for_change String?
+  created_by        String?
+  created_at        DateTime  @default(now())
+
+  employee          Employee  @relation(fields: [employee_id], references: [id], onDelete: Cascade)
+
+  @@index([employee_id])
+  @@map("employment_history")
+}
+
+model EmergencyContact {
+  id                String    @id @default(cuid())
+  employee_id       String
+
+  name              String
+  relationship      String
+  phone             String
+  email             String?
+  address           String?
+
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+
+  employee          Employee  @relation(fields: [employee_id], references: [id], onDelete: Cascade)
+
+  @@index([employee_id])
+  @@map("emergency_contacts")
+}
+
+model FamilyMember {
+  id                String    @id @default(cuid())
+  employee_id       String
+
+  name              String
+  relationship      String    // SPOUSE, CHILD, PARENT, SIBLING
+  date_of_birth     DateTime?
+  gender            String?
+  occupation        String?
+
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+
+  employee          Employee  @relation(fields: [employee_id], references: [id], onDelete: Cascade)
+
+  @@index([employee_id])
+  @@map("family_members")
+}
+
+// ============================================
+// DOCUMENTS & FILE MANAGEMENT
+// ============================================
+
+model Document {
+  id                String    @id @default(cuid())
+  employee_id       String
+
+  document_type     String    // RESUME, OFFER_LETTER, CONTRACT, CERTIFICATE, PASSPORT, ID_PROOF
+  title             String
+  description       String?
+  file_url          String
+  file_name         String
+  file_size         BigInt
+  mime_type         String
+
+  expiry_date       DateTime?
+  is_verified       Boolean  @default(false)
+  verified_by       String?
+  verified_at       DateTime?
+
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+
+  employee          Employee  @relation(fields: [employee_id], references: [id], onDelete: Cascade)
+
+  @@index([employee_id])
+  @@index([document_type])
+  @@map("documents")
+}
+
+// ============================================
+// USER & ACCESS MANAGEMENT
+// ============================================
+
+model User {
+  id                String    @id @default(cuid())
+  username          String    @unique
+  email             String    @unique
+  password_hash     String
+
+  first_name        String?
+  last_name         String?
+
+  employee_id       String?   // Link to employee if applicable
+
+  // Status
+  is_active         Boolean  @default(true)
+  email_verified    Boolean  @default(false)
+  mfa_enabled       Boolean  @default(false)
+
+  last_login        DateTime?
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+
+  roles             Role[]    @relation("UserRoles")
+
+  @@map("users")
+}
+
+model Role {
+  id                String    @id @default(cuid())
+  name              String    @unique
+  description       String?
+
+  permissions       Permission[] @relation("RolePermissions")
+  users             User[]    @relation("UserRoles")
+
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+
+  @@map("roles")
+}
+
+model Permission {
+  id                String    @id @default(cuid())
+  name              String    @unique
+  description       String?
+  resource          String    // e.g., "EMPLOYEE", "PAYROLL", "LEAVE"
+  action            String    // e.g., "CREATE", "READ", "UPDATE", "DELETE"
+
+  roles             Role[]    @relation("RolePermissions")
+
+  created_at        DateTime  @default(now())
+
+  @@unique([resource, action])
+  @@map("permissions")
+}
+
+// ============================================
+// AUDIT LOG
+// ============================================
+
+model AuditLog {
+  id                String    @id @default(cuid())
+  entity_type       String    // e.g., "EMPLOYEE", "PAYROLL"
+  entity_id         String
+
+  action            String    // CREATE, UPDATE, DELETE
+  old_values        String?   // JSON as string for SQLite compatibility
+  new_values        String?   // JSON as string for SQLite compatibility
+
+  performed_by      String
+  ip_address        String?
+  user_agent        String?
+
+  created_at        DateTime  @default(now())
+
+  @@index([entity_type, entity_id])
+  @@index([performed_by])
+  @@index([created_at])
+  @@map("audit_logs")
+}
