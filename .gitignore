@@ -42,3 +42,7 @@ backend/uploads/
 # Misc
 .cache/
 *.pem
+
+# Next.js build output and TypeScript build cache
+frontend/.next/
+frontend/tsconfig.tsbuildinfo
