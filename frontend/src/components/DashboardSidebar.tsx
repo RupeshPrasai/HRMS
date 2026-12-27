@@ -1,6 +1,8 @@
 'use client';
 
 import Link from 'next/link';
+import { useEffect, useState } from 'react';
+import { usePathname } from 'next/navigation';
 
 const ICON_PATHS: Record<string, string> = {
   home: 'M3 10.5L12 3l9 7.5V21h-6v-6H9v6H3z',
@@ -26,61 +28,121 @@ function Icon({ name, className = 'w-5 h-5' }: { name: string; className?: strin
   );
 }
 
-const NAV_ITEMS = [
-  { label: 'Overview', icon: 'home', href: '/dashboard' },
-  { label: 'Organization', icon: 'building', href: '/hr/organization' },
-  { label: 'People', icon: 'users', href: '/hr/people' },
-  { label: 'Workforce', icon: 'briefcase', href: '/hr/workforce' },
-  { label: 'Time & Absence', icon: 'clock', href: '/hr/time-absence' },
-  { label: 'Payroll', icon: 'wallet', href: '/hr/payroll' },
-  { label: 'Talent', icon: 'star', href: '/hr/talent' },
-  { label: 'Reports', icon: 'chart', href: '/hr/reports' },
+type NavItem =
+  | { label: string; icon: string; href: string }
+  | { label: string; icon: string; submenu: { label: string; href: string }[] };
+
+// Only People > Employees and Administration > Settings are shown for now.
+// Other menu items are hidden (not deleted); add them back here when their features are built.
+const NAV_ITEMS: NavItem[] = [
+  {
+    label: 'People',
+    icon: 'users',
+    submenu: [
+      { label: 'Employees', href: '/hr/people/employees' },
+    ],
+  },
 ];
 
 export function DashboardSidebar() {
+  const pathname = usePathname();
+
+  // Which menu section a page belongs to. Only one section is open at a time.
+  const sectionOf = (path: string) =>
+    path.startsWith('/hr/people') ? 'People' : path.startsWith('/admin/setup') || path.startsWith('/help') ? 'Administration' : null;
+
+  const [openMenu, setOpenMenu] = useState<string | null>(() => sectionOf(pathname));
+
+  // Opening the section of the page you visit keeps its item visible; other sections close.
+  useEffect(() => {
+    const section = sectionOf(pathname);
+    if (section) setOpenMenu(section);
+  }, [pathname]);
+
+  // Accordion: opening one section closes the others.
+  const toggleMenu = (label: string) => setOpenMenu((prev) => (prev === label ? null : label));
+
+  const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+  const tone = (active: boolean) =>
+    active
+      ? 'bg-[rgb(var(--h-fg)/0.18)] text-[rgb(var(--h-fg))]'
+      : 'text-[rgb(var(--h-fg)/0.8)] hover:bg-[rgb(var(--h-fg)/0.1)] hover:text-[rgb(var(--h-fg))]';
+
   return (
-    <aside className="fixed left-0 top-0 h-screen w-[232px] bg-gradient-to-b from-[#18235c] to-[#121a48] text-white flex flex-col z-40">
-      <div className="flex items-center gap-3 px-6 h-[72px] border-b border-white/10">
-        <div className="w-9 h-9 rounded-xl bg-[#2f54e0] flex items-center justify-center">
+    <aside className="fixed left-0 top-0 h-screen w-[232px] bg-gradient-to-b from-[rgb(var(--h-from))] to-[rgb(var(--h-to))] text-[rgb(var(--h-fg))] flex flex-col z-40">
+      <div className="flex items-center gap-3 px-6 h-[72px] border-b border-[rgb(var(--h-fg)/0.12)]">
+        <div className="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center">
           <Icon name="chart" className="w-5 h-5 text-white" />
         </div>
         <span className="text-[19px] font-bold tracking-tight">PeopleOS</span>
       </div>
 
       <nav className="px-3 pt-5 space-y-1 flex-1 overflow-y-auto">
-        {NAV_ITEMS.map((item) => (
-          <Link key={item.label} href={item.href}>
-            <div
-              className={`flex items-center gap-3 h-11 px-4 rounded-xl text-[14px] font-medium transition text-[#c9cfe8] hover:bg-white/10 hover:text-white`}
-            >
-              <Icon name={item.icon} className="w-[18px] h-[18px]" />
-              <span>{item.label}</span>
-            </div>
-          </Link>
-        ))}
+        {NAV_ITEMS.map((item) => {
+          const hasSubmenu = 'submenu' in item;
+          const isExpanded = openMenu === item.label;
+
+          if (hasSubmenu) {
+            return (
+              <div key={item.label}>
+                <button
+                  onClick={() => toggleMenu(item.label)}
+                  className="w-full flex items-center justify-between gap-3 h-11 px-4 rounded-xl text-[14px] font-medium transition text-[rgb(var(--h-fg)/0.8)] hover:bg-[rgb(var(--h-fg)/0.1)] hover:text-[rgb(var(--h-fg))]"
+                >
+                  <span className="flex items-center gap-3">
+                    <Icon name={item.icon} className="w-[18px] h-[18px]" />
+                    <span>{item.label}</span>
+                  </span>
+                  <Icon name={isExpanded ? 'chevronDown' : 'chevronRight'} className="w-4 h-4" />
+                </button>
+                {isExpanded && (
+                  <div className="mt-1 space-y-1 pl-6">
+                    {item.submenu.map((sub) => (
+                      <Link key={sub.label} href={sub.href}>
+                        <div className={`flex items-center gap-3 h-10 px-4 rounded-xl text-[13px] transition ${tone(isActive(sub.href))}`}>
+                          <span>{sub.label}</span>
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          }
+
+          return (
+            <Link key={item.label} href={item.href}>
+              <div
+                className={`flex items-center gap-3 h-11 px-4 rounded-xl text-[14px] font-medium transition ${tone(isActive(item.href))}`}
+              >
+                <Icon name={item.icon} className="w-[18px] h-[18px]" />
+                <span>{item.label}</span>
+              </div>
+            </Link>
+          );
+        })}
 
         <div className="pt-1">
-          <div className="flex items-center justify-between h-11 px-4 rounded-xl bg-white/10 text-white text-[14px] font-medium">
+          <button
+            onClick={() => toggleMenu('Administration')}
+            className="w-full flex items-center justify-between h-11 px-4 rounded-xl text-[14px] font-medium transition text-[rgb(var(--h-fg)/0.8)] hover:bg-[rgb(var(--h-fg)/0.1)] hover:text-[rgb(var(--h-fg))]"
+          >
             <span className="flex items-center gap-3">
               <Icon name="settings" className="w-[18px] h-[18px]" />
               Administration
             </span>
-            <Icon name="chevronDown" className="w-4 h-4 text-[#c9cfe8]" />
-          </div>
-          <div className="mt-1 space-y-1 pl-6">
-            <Link href="/admin/setup">
-              <div className="flex items-center gap-3 h-10 px-4 rounded-xl text-[13px] text-[#c9cfe8] hover:bg-white/10 hover:text-white">
-                <Icon name="settings" className="w-4 h-4" />
-                Settings
-              </div>
-            </Link>
-            <Link href="/help">
-              <div className="flex items-center gap-3 h-10 px-4 rounded-xl text-[13px] text-[#c9cfe8] hover:bg-white/10 hover:text-white">
-                <Icon name="help" className="w-4 h-4" />
-                Help &amp; Support
-              </div>
-            </Link>
-          </div>
+            <Icon name={(openMenu === 'Administration') ? 'chevronDown' : 'chevronRight'} className="w-4 h-4" />
+          </button>
+          {(openMenu === 'Administration') && (
+            <div className="mt-1 space-y-1 pl-6">
+              <Link href="/admin/setup">
+                <div className={`flex items-center gap-3 h-10 px-4 rounded-xl text-[13px] transition ${tone(isActive('/admin/setup'))}`}>
+                  <Icon name="settings" className="w-4 h-4" />
+                  Settings
+                </div>
+              </Link>
+            </div>
+          )}
         </div>
       </nav>
     </aside>

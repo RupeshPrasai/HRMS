@@ -1,9 +1,12 @@
 'use client';
 
+import { PageLoader } from '@/components/PageLoader';
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuthStore } from '@/stores/authStore';
+import { TopBar } from '@/components/TopBar';
+import { DashboardSidebar } from '@/components/DashboardSidebar';
 
 const ICON_PATHS: Record<string, string> = {
   home: 'M3 10.5L12 3l9 7.5V21h-6v-6H9v6H3z',
@@ -39,17 +42,6 @@ function Icon({ name, className = 'w-5 h-5' }: { name: string; className?: strin
 
 const CARD = 'bg-white rounded-2xl border border-[#e6e9f2] shadow-[0_1px_2px_rgba(16,24,40,0.04)]';
 const BLUE = '#2f54e0';
-
-const NAV_ITEMS = [
-  { label: 'Overview', icon: 'home', href: '/dashboard', active: true },
-  { label: 'Organization', icon: 'building', href: '/hr/organization' },
-  { label: 'People', icon: 'users', href: '/hr/people' },
-  { label: 'Workforce', icon: 'briefcase', href: '/hr/workforce' },
-  { label: 'Time & Absence', icon: 'clock', href: '/hr/time-absence' },
-  { label: 'Payroll', icon: 'wallet', href: '/hr/payroll' },
-  { label: 'Talent', icon: 'star', href: '/hr/talent' },
-  { label: 'Reports', icon: 'chart', href: '/hr/reports' },
-];
 
 const KPI_CARDS = [
   { label: 'Branches', value: '18', change: '+1', up: true, icon: 'building', iconBg: '#e8edff', iconFg: BLUE, line: '#3b5bdb', spark: 'M0 34 L14 30 L28 32 L42 22 L56 26 L70 18 L84 21 L98 12 L120 8' },
@@ -98,7 +90,7 @@ export default function Dashboard() {
   }, [isHydrated, isAuthenticated, router]);
 
   if (!isHydrated || !isAuthenticated || !user) {
-    return <div className="text-center pt-20">Loading...</div>;
+    return <PageLoader />;
   }
 
   const chartW = 620;
@@ -119,96 +111,11 @@ export default function Dashboard() {
 
   return (
     <div className="min-h-screen bg-[#f4f6fb] text-[#111a3d]" style={{ fontFamily: "Inter, 'Segoe UI', system-ui, sans-serif" }}>
-      {/* Sidebar */}
-      <aside className="fixed left-0 top-0 h-screen w-[232px] bg-gradient-to-b from-[#18235c] to-[#121a48] text-white flex flex-col z-40">
-        <div className="flex items-center gap-3 px-6 h-[72px] border-b border-white/10">
-          <div className="w-9 h-9 rounded-xl bg-[#2f54e0] flex items-center justify-center">
-            <Icon name="chart" className="w-5 h-5 text-white" />
-          </div>
-          <span className="text-[19px] font-bold tracking-tight">PeopleOS</span>
-        </div>
-
-        <nav className="px-3 pt-5 space-y-1 flex-1 overflow-y-auto">
-          {NAV_ITEMS.map((item) => (
-            <Link key={item.label} href={item.href}>
-              <div
-                className={`flex items-center gap-3 h-11 px-4 rounded-xl text-[14px] font-medium transition ${
-                  item.active ? 'bg-[#2f54e0] text-white shadow-[0_6px_16px_rgba(47,84,224,0.35)]' : 'text-[#c9cfe8] hover:bg-white/10 hover:text-white'
-                }`}
-              >
-                <Icon name={item.icon} className="w-[18px] h-[18px]" />
-                <span>{item.label}</span>
-              </div>
-            </Link>
-          ))}
-
-          <div className="pt-1">
-            <div className="flex items-center justify-between h-11 px-4 rounded-xl bg-white/10 text-white text-[14px] font-medium">
-              <span className="flex items-center gap-3">
-                <Icon name="settings" className="w-[18px] h-[18px]" />
-                Administration
-              </span>
-              <Icon name="chevronDown" className="w-4 h-4 text-[#c9cfe8]" />
-            </div>
-            <div className="mt-1 space-y-1 pl-6">
-              <Link href="/admin/setup">
-                <div className="flex items-center gap-3 h-10 px-4 rounded-xl text-[13px] text-[#c9cfe8] hover:bg-white/10 hover:text-white">
-                  <Icon name="settings" className="w-4 h-4" />
-                  Settings
-                </div>
-              </Link>
-              <Link href="/help">
-                <div className="flex items-center gap-3 h-10 px-4 rounded-xl text-[13px] text-[#c9cfe8] hover:bg-white/10 hover:text-white">
-                  <Icon name="help" className="w-4 h-4" />
-                  Help &amp; Support
-                </div>
-              </Link>
-            </div>
-          </div>
-        </nav>
-      </aside>
+      <DashboardSidebar />
 
       {/* Main */}
       <div className="ml-[232px] min-h-screen flex flex-col">
-        {/* Top bar */}
-        <header className="h-[72px] bg-white border-b border-[#e6e9f2] flex items-center gap-6 px-8 sticky top-0 z-30">
-          <div className="flex items-center gap-2 text-[13px] text-[#5b6485] whitespace-nowrap">
-            <Icon name="home" className="w-4 h-4" />
-            <span className="text-[#c4cad9]">|</span>
-            <span>Administration</span>
-            <Icon name="chevronRight" className="w-3.5 h-3.5" />
-          </div>
-
-          <div className="flex-1 max-w-[640px] mx-auto">
-            <div className="relative">
-              <Icon name="search" className="absolute left-4 top-1/2 -translate-y-1/2 w-[18px] h-[18px] text-[#8a92ad]" />
-              <input
-                type="text"
-                placeholder="Search for employees, departments, or anything...  (Ctrl + K)"
-                className="w-full h-10 pl-11 pr-4 rounded-full bg-[#f1f3f9] text-[13px] text-[#111a3d] placeholder-[#8a92ad] focus:outline-none focus:ring-2 focus:ring-[#2f54e0]/30"
-              />
-            </div>
-          </div>
-
-          <div className="flex items-center gap-4 text-[#5b6485]">
-            <button className="flex items-center gap-2 h-10 px-3 rounded-xl bg-[#f1f3f9] text-[13px] font-semibold text-[#111a3d]">
-              <Icon name="building" className="w-4 h-4 text-[#2f54e0]" />
-              Sarwa Technologies
-              <Icon name="chevronDown" className="w-4 h-4" />
-            </button>
-            <span className="h-6 w-px bg-[#e6e9f2]" />
-            <button className="p-2 rounded-lg hover:bg-[#f1f3f9]" title="Help">
-              <Icon name="help" className="w-5 h-5" />
-            </button>
-            <button className="relative p-2 rounded-lg hover:bg-[#f1f3f9]" title="Notifications">
-              <Icon name="bell" className="w-5 h-5" />
-              <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#e11d48] text-white text-[10px] font-bold flex items-center justify-center">3</span>
-            </button>
-            <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#2f54e0] to-[#7c4dff] text-white text-[14px] font-bold flex items-center justify-center">
-              {user?.email?.charAt(0).toUpperCase() || 'A'}
-            </div>
-          </div>
-        </header>
+        <TopBar />
 
         <main className="flex-1 px-8 py-6 space-y-6">
           {/* Page header */}
@@ -229,7 +136,7 @@ export default function Dashboard() {
                 Dec 01, 2026 – Dec 31, 2026
                 <Icon name="refresh" className="w-4 h-4 text-[#5b6485]" />
               </button>
-              <button className="flex items-center gap-2 h-11 px-5 rounded-xl bg-[#2f54e0] hover:bg-[#2447c9] text-white text-[13px] font-semibold shadow-[0_6px_16px_rgba(47,84,224,0.3)] transition">
+              <button className="flex items-center gap-2 h-11 px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[13px] font-semibold shadow-[0_6px_16px_rgba(47,84,224,0.3)] transition">
                 <Icon name="settings" className="w-4 h-4" />
                 Configure system
               </button>

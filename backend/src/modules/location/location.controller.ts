@@ -1,36 +1,35 @@
-import { Controller, Get, Post, Body, Param, Patch, Delete, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { LocationService } from './location.service';
 import { CreateLocationDto, UpdateLocationDto } from './dto';
 
-@Controller('locations')
+@ApiTags('Locations')
+@Controller('organizations/:organizationId/locations')
 export class LocationController {
   constructor(private readonly service: LocationService) {}
 
+  /** Optional ?companyId= returns the locations owned by that company or any of its parent companies. */
   @Get()
-  async findAll(
-    @Query('companyId') companyId?: string,
-    @Query('status') status?: string,
-  ) {
-    return this.service.findAll({ companyId, status });
-  }
-
-  @Get(':id')
-  async findOne(@Param('id') id: string) {
-    return this.service.findOne(id);
+  findAll(@Param('organizationId') organizationId: string, @Query('companyId') companyId?: string) {
+    return this.service.findAll(organizationId, companyId);
   }
 
   @Post()
-  async create(@Body() dto: CreateLocationDto) {
-    return this.service.create(dto);
+  create(@Param('organizationId') organizationId: string, @Body() dto: CreateLocationDto) {
+    return this.service.create(organizationId, dto);
   }
 
   @Patch(':id')
-  async update(@Param('id') id: string, @Body() dto: UpdateLocationDto) {
-    return this.service.update(id, dto);
+  update(
+    @Param('organizationId') organizationId: string,
+    @Param('id') id: string,
+    @Body() dto: UpdateLocationDto,
+  ) {
+    return this.service.update(organizationId, id, dto);
   }
 
   @Delete(':id')
-  async remove(@Param('id') id: string) {
-    return this.service.remove(id);
+  remove(@Param('organizationId') organizationId: string, @Param('id') id: string) {
+    return this.service.remove(organizationId, id);
   }
 }

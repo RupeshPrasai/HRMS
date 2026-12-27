@@ -8,6 +8,9 @@ export interface ConfirmDialogOptions {
   confirmText?: string;
   cancelText?: string;
   isDangerous?: boolean;
+  confirmDisabled?: boolean;
+  itemsLabel?: string;
+  items?: string[];
 }
 
 interface ConfirmDialogProps {
@@ -26,6 +29,9 @@ export function ConfirmDialog({ isOpen, options, onConfirm, onCancel }: ConfirmD
     confirmText = 'Confirm',
     cancelText = 'Cancel',
     isDangerous = false,
+    confirmDisabled = false,
+    itemsLabel,
+    items,
   } = options;
 
   return (
@@ -43,6 +49,24 @@ export function ConfirmDialog({ isOpen, options, onConfirm, onCancel }: ConfirmD
           <p className={`text-sm ${isDangerous ? 'text-red-800' : 'text-gray-700'}`}>
             {message}
           </p>
+          {items && items.length > 0 && (
+            <div className="mt-4">
+              {itemsLabel && (
+                <p className="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-2">{itemsLabel}</p>
+              )}
+              <ul className="space-y-2 max-h-48 overflow-auto">
+                {items.map((item) => (
+                  <li
+                    key={item}
+                    className="flex items-center gap-2 px-3 py-2 rounded-lg bg-gray-50 border border-gray-200 text-sm text-gray-800"
+                  >
+                    <span className="text-indigo-500">↳</span>
+                    {item}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
 
         {/* Footer */}
@@ -55,7 +79,8 @@ export function ConfirmDialog({ isOpen, options, onConfirm, onCancel }: ConfirmD
           </button>
           <button
             onClick={onConfirm}
-            className={`px-4 py-2 font-semibold rounded-lg transition ${
+            disabled={confirmDisabled}
+            className={`px-4 py-2 font-semibold rounded-lg transition disabled:opacity-40 disabled:cursor-not-allowed ${
               isDangerous
                 ? 'bg-red-600 text-white hover:bg-red-700'
                 : 'bg-yellow-600 text-white hover:bg-yellow-700'
@@ -75,21 +100,42 @@ export function useConfirmDialog() {
     title: 'Confirm',
     message: 'Are you sure?',
   });
-  const [onConfirmCallback, setOnConfirmCallback] = useState<() => void>(() => {});
+  const [onConfirmCallback, setOnConfirmCallback] = useState<(() => void | Promise<void>) | null>(null);
 
-  const confirm = (opts: ConfirmDialogOptions, callback: () => void) => {
+  const confirm = (opts: ConfirmDialogOptions, callback: () => void | Promise<void>) => {
     setOptions(opts);
     setOnConfirmCallback(() => callback);
     setIsOpen(true);
   };
 
   const handleConfirm = () => {
-    onConfirmCallback();
-    setIsOpen(false);
+    if (onConfirmCallback) {
+      const result = onConfirmCallback();
+      // Handle both sync and async callbacks
+      if (result instanceof Promise) {
+        result
+          .then(() => {
+            setIsOpen(false);
+            setOnConfirmCallback(null);
+          })
+          .catch((error) => {
+            console.error('Confirmation callback error:', error);
+            setIsOpen(false);
+            setOnConfirmCallback(null);
+          });
+      } else {
+        setIsOpen(false);
+        setOnConfirmCallback(null);
+      }
+    } else {
+      setIsOpen(false);
+      setOnConfirmCallback(null);
+    }
   };
 
   const handleCancel = () => {
     setIsOpen(false);
+    setOnConfirmCallback(null);
   };
 
   return {

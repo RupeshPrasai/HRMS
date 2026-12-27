@@ -1,15 +1,4 @@
-import { IsString, IsOptional } from 'class-validator';
+import { PartialType } from '@nestjs/mapped-types';
+import { CreateBusinessUnitDto } from './create-business-unit.dto';
 
-export class UpdateBusinessUnitDto {
-  @IsOptional()
-  @IsString()
-  name?: string;
-
-  @IsOptional()
-  @IsString()
-  description?: string;
-
-  @IsOptional()
-  @IsString()
-  status?: string;
-}
+export class UpdateBusinessUnitDto extends PartialType(CreateBusinessUnitDto) {}

@@ -1,5 +1,4 @@
-export class UpdateDivisionDto {
-  name?: string;
-  description?: string;
-  head_id?: string;
-}
+import { PartialType } from '@nestjs/mapped-types';
+import { CreateDivisionDto } from './create-division.dto';
+
+export class UpdateDivisionDto extends PartialType(CreateDivisionDto) {}

@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 
-const SETUP_CATEGORIES = [
+const ALL_SETUP_CATEGORIES = [
   {
     id: 'account',
     title: 'Account',
@@ -198,12 +198,16 @@ const SETUP_CATEGORIES = [
     color: 'bg-blue-50 border-blue-200',
     links: [
       { label: 'Company Info', href: '/settings/organization/company' },
+      { label: 'Company Hierarchy', href: '/settings/organization/company-hierarchy' },
+      { label: 'Fiscal Year', href: '/settings/organization/fiscal-year' },
+      { label: 'Locations', href: '/settings/organization/locations' },
+      { label: 'Cost Centers', href: '/settings/organization/cost-centers' },
+      { label: 'Business Units', href: '/settings/organization/business-units' },
       { label: 'Divisions', href: '/settings/organization/divisions' },
       { label: 'Departments', href: '/settings/organization/departments' },
-      { label: 'Locations', href: '/settings/organization/locations' },
-      { label: 'Business Units', href: '/settings/organization/business-units' },
-      { label: 'Cost Centers', href: '/settings/organization/cost-centers' },
       { label: 'Job Families', href: '/settings/organization/job-families' },
+      { label: 'Job Profile', href: '/settings/organization/job-profile' },
+      { label: 'Skills', href: '/settings/organization/skills' },
     ],
   },
   {
@@ -219,7 +223,22 @@ const SETUP_CATEGORIES = [
       { label: 'Approval Workflow', href: '/settings/timeoff/approval-workflow' },
     ],
   },
+  {
+    id: 'appearance',
+    title: 'Appearance',
+    icon: '🎨',
+    description: 'Customize colors and text box style.',
+    color: 'bg-purple-50 border-purple-200',
+    links: [
+      { label: 'Button & Header Color', href: '/settings/appearance' },
+      { label: 'Text Box Style', href: '/settings/appearance/text-box' },
+    ],
+  },
 ];
+
+// Only these categories are shown for now. Add an id here to show another category again.
+const VISIBLE_CATEGORY_IDS = ['org-structure', 'appearance'];
+const SETUP_CATEGORIES = ALL_SETUP_CATEGORIES.filter((c) => VISIBLE_CATEGORY_IDS.includes(c.id));
 
 export default function SetupConfigurationPage() {
   const [selectedCategory, setSelectedCategory] = useState(SETUP_CATEGORIES[0]);

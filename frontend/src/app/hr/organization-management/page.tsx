@@ -1,5 +1,6 @@
 'use client';
 
+import { PageLoader } from '@/components/PageLoader';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/stores/authStore';
@@ -17,7 +18,7 @@ export default function OrganizationManagementPage() {
   }, [isHydrated, isAuthenticated, router]);
 
   if (!isHydrated || !isAuthenticated) {
-    return <div className="text-center pt-20">Loading...</div>;
+    return <PageLoader />;
   }
 
   const managementModules = [

@@ -28,13 +28,13 @@ export default function BenefitsEnrollmentPage() {
           <h3 className="text-lg font-semibold text-gray-900">Enrollment Actions</h3>
         </div>
         <div className="space-y-3">
-          <button className="w-full px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium text-left">
+          <button className="w-full px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium text-left">
             → Open New Enrollment Period
           </button>
-          <button className="w-full px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium text-left">
+          <button className="w-full px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium text-left">
             → Send Enrollment Reminders
           </button>
-          <button className="w-full px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium text-left">
+          <button className="w-full px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium text-left">
             → View Enrollment Status
           </button>
         </div>

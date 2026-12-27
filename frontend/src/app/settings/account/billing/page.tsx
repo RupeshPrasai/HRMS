@@ -27,7 +27,7 @@ export default function BillingPage() {
             <p className="text-xl font-semibold text-gray-900">Professional Annual</p>
             <p className="text-sm text-gray-600 mt-1">Renews on December 15, 2025</p>
           </div>
-          <button className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium">
+          <button className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium">
             Change Plan
           </button>
         </div>

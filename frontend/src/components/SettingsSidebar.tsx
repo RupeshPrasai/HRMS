@@ -14,7 +14,7 @@ interface SettingsMenuItem {
   }[];
 }
 
-const settingsMenu: SettingsMenuItem[] = [
+const allSettingsMenu: SettingsMenuItem[] = [
   {
     label: 'Account',
     icon: '👤',
@@ -150,12 +150,16 @@ const settingsMenu: SettingsMenuItem[] = [
     icon: '🏢',
     submenu: [
       { label: 'Company Info', href: '/settings/organization/company' },
+      { label: 'Company Hierarchy', href: '/settings/organization/company-hierarchy' },
+      { label: 'Fiscal Year', href: '/settings/organization/fiscal-year' },
+      { label: 'Locations', href: '/settings/organization/locations' },
+      { label: 'Cost Centers', href: '/settings/organization/cost-centers' },
+      { label: 'Business Units', href: '/settings/organization/business-units' },
       { label: 'Divisions', href: '/settings/organization/divisions' },
       { label: 'Departments', href: '/settings/organization/departments' },
-      { label: 'Locations', href: '/settings/organization/locations' },
-      { label: 'Business Units', href: '/settings/organization/business-units' },
-      { label: 'Cost Centers', href: '/settings/organization/cost-centers' },
       { label: 'Job Families', href: '/settings/organization/job-families' },
+      { label: 'Job Profile', href: '/settings/organization/job-profile' },
+      { label: 'Skills', href: '/settings/organization/skills' },
     ],
   },
   {
@@ -168,7 +172,20 @@ const settingsMenu: SettingsMenuItem[] = [
       { label: 'Approval Workflow', href: '/settings/timeoff/approval-workflow' },
     ],
   },
+  {
+    label: 'Appearance',
+    icon: '🎨',
+    submenu: [
+      { label: 'Button & Header Color', href: '/settings/appearance' },
+      { label: 'Text Box Style', href: '/settings/appearance/text-box' },
+    ],
+  },
 ];
+
+// Only these groups are shown for now. Other groups are kept in allSettingsMenu;
+// add their labels here to show them again.
+const VISIBLE_GROUPS = ['Organization', 'Appearance'];
+const settingsMenu = allSettingsMenu.filter((item) => VISIBLE_GROUPS.includes(item.label));
 
 export default function SettingsSidebar() {
   const pathname = usePathname();

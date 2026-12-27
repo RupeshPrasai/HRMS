@@ -1,607 +1,450 @@
 'use client';
 
-import { useState, useRef } from 'react';
-import ActionButtons from '@/components/ActionButtons';
+import { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
+import Link from 'next/link';
+import { useAuthStore } from '@/stores/authStore';
+import { apiClient, getErrorMessage } from '@/lib/api';
 import { ToastContainer, useToast } from '@/components/Toast';
-import { ConfirmDialog, useConfirmDialog } from '@/components/ConfirmDialog';
+import {
+  CompanyProfileFields,
+  PROFILE_FIELDS,
+  ProfileForm,
+  emptyProfileForm,
+  inputClass,
+  labelClass,
+} from '@/components/CompanyProfileFields';
+import { ALL_COMPANIES, ORG_PREFIX, subtreeOf, useSelectedCompanyId } from '@/lib/companyScope';
+import { CompanyFormPanel, CompanyRecord, groupCompanies } from '@/components/CompanyFormPanel';
 
-interface CompanyFormData {
-  id: number | null;
+type Company = CompanyRecord;
+
+interface Organization {
+  id: string;
   name: string;
-  code: string;
-  abbreviation: string;
-  legalName: string;
-  status: string;
-  employees: number;
-  ownership: string;
-  organizationSize: string;
-  industryType: string;
-  parentCompany: string;
-  registrationNumber: string;
-  vatPanNo: string;
-  administrator: string;
-  establishedDate: string;
-  description: string;
-  country: string;
-  headOfficeAddress: string;
-  website: string;
-  phoneNumber: string;
   email: string;
-  logo?: string;
+  phone?: string;
+  address?: string;
+  city?: string;
+  country?: string;
+  abbreviation?: string;
+  description?: string;
+  logo_url?: string;
+  website?: string;
+  ownership?: string;
+  org_size?: string;
+  industry_type?: string;
+  parent_company?: string;
+  vat_pan_no?: string;
+  registration_no?: string;
+  org_head?: string;
+  administrator?: string;
+  established_on?: string;
+  companies?: Company[];
 }
 
-const initialFormData: Omit<CompanyFormData, 'id'> = {
-  name: '',
-  code: '',
-  abbreviation: '',
-  legalName: '',
-  status: 'Active',
-  employees: 0,
-  ownership: '',
-  organizationSize: '',
-  industryType: '',
-  parentCompany: '',
-  registrationNumber: '',
-  vatPanNo: '',
-  administrator: '',
-  establishedDate: '',
-  description: '',
-  country: '',
-  headOfficeAddress: '',
-  website: '',
-  phoneNumber: '',
-  email: '',
+type OrgFormState = ProfileForm & { parent_company: string };
+
+type Editing =
+  | { kind: 'org'; org?: Organization }
+  | { kind: 'company'; org: Organization; company?: Company; parentId?: string };
+
+const blankOrgForm = (): OrgFormState => ({ ...emptyProfileForm(), parent_company: '' });
+
+const orgToForm = (org: Organization): OrgFormState => ({
+  ...blankOrgForm(),
+  name: org.name ?? '',
+  abbreviation: org.abbreviation ?? '',
+  email: org.email ?? '',
+  phone: org.phone ?? '',
+  ownership: org.ownership ?? '',
+  org_size: org.org_size ?? '',
+  industry_type: org.industry_type ?? '',
+  parent_company: org.parent_company ?? '',
+  vat_pan_no: org.vat_pan_no ?? '',
+  registration_no: org.registration_no ?? '',
+  org_head: org.org_head ?? '',
+  administrator: org.administrator ?? '',
+  established_on: org.established_on ? org.established_on.slice(0, 10) : '',
+  description: org.description ?? '',
+  address: org.address ?? '',
+  city: org.city ?? '',
+  country: org.country ?? '',
+  website: org.website ?? '',
+  logo_url: org.logo_url ?? '',
+});
+
+const orgPayload = (form: OrgFormState, org?: Organization) => {
+  const entries = PROFILE_FIELDS.filter((f) => f !== 'legal_name')
+    .map((f) => [f, form[f]] as [string, string])
+    .concat([['parent_company', form.parent_company]]);
+  const payload: Record<string, string | null> = Object.fromEntries(
+    entries.filter(([, value]) => value.trim() !== '')
+  );
+  if (org && !form.logo_url && org.logo_url) payload.logo_url = null;
+  return payload;
 };
 
-export default function CompanySettingsPage() {
-  const { toasts, addToast, removeToast } = useToast();
-  const { isOpen, options, confirm, handleConfirm: onDialogConfirm, handleCancel: onDialogCancel } = useConfirmDialog();
-  const [companies, setCompanies] = useState<CompanyFormData[]>([
-    {
-      id: 1,
-      name: 'Siddharttha Business Group',
-      code: 'SBGH',
-      abbreviation: 'SBGH',
-      legalName: 'Siddharttha Business Group',
-      status: 'Active',
-      employees: 750,
-      ownership: 'Private',
-      organizationSize: '500 - 1000 employees',
-      industryType: 'Hotels / Resorts / Restaurant',
-      parentCompany: '',
-      registrationNumber: '',
-      vatPanNo: '',
-      administrator: 'Chairperson',
-      establishedDate: '1998-02-05',
-      description: 'With years of experience in the hospitality sector, Siddharttha Business Group of Hospitality (SBGH) stands as one of Nepal\'s rapidly expanding chains in this industry.',
-      country: 'Nepal',
-      headOfficeAddress: 'Tirkune, Kathmandu, Nepal',
-      website: '',
-      phoneNumber: '+977 1 5959227',
-      email: 'info@siddhabusiness.com',
-    },
-  ]);
-
-  const [showForm, setShowForm] = useState(false);
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [formData, setFormData] = useState<Omit<CompanyFormData, 'id'>>(initialFormData);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  const LOGO_SIZE = 300; // Perfect size: 300x300 pixels
-  const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB
-
-  const handleLogoClick = () => {
-    fileInputRef.current?.click();
-  };
-
-  const resizeImage = (file: File): Promise<string> => {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const img = new Image();
-        img.onload = () => {
-          const canvas = document.createElement('canvas');
-          canvas.width = LOGO_SIZE;
-          canvas.height = LOGO_SIZE;
-          const ctx = canvas.getContext('2d');
-
-          if (!ctx) {
-            reject(new Error('Failed to get canvas context'));
-            return;
-          }
-
-          // Fill canvas with white background
-          ctx.fillStyle = 'white';
-          ctx.fillRect(0, 0, LOGO_SIZE, LOGO_SIZE);
-
-          // Calculate dimensions to maintain aspect ratio
-          const scale = Math.min(LOGO_SIZE / img.width, LOGO_SIZE / img.height);
-          const x = (LOGO_SIZE - img.width * scale) / 2;
-          const y = (LOGO_SIZE - img.height * scale) / 2;
-
-          // Draw image centered
-          ctx.drawImage(img, x, y, img.width * scale, img.height * scale);
-
-          resolve(canvas.toDataURL('image/png'));
-        };
-        img.onerror = () => reject(new Error('Failed to load image'));
-        img.src = event.target?.result as string;
-      };
-      reader.onerror = () => reject(new Error('Failed to read file'));
-      reader.readAsDataURL(file);
-    });
-  };
-
-  const handleLogoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      // Validate file size
-      if (file.size > MAX_FILE_SIZE) {
-        addToast(`File size exceeds ${MAX_FILE_SIZE / (1024 * 1024)}MB limit. Please select a smaller file.`, 'error');
-        return;
-      }
-
-      try {
-        const resizedImage = await resizeImage(file);
-        setFormData({ ...formData, logo: resizedImage });
-        addToast(`Logo resized to perfect size (${LOGO_SIZE}x${LOGO_SIZE}px) and uploaded successfully!`, 'success');
-      } catch (error) {
-        addToast(`Error processing image: ${error instanceof Error ? error.message : 'Unknown error'}`, 'error');
-      }
-    }
-  };
-
-  const handleAddCompany = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (formData.name && formData.code) {
-      if (editingId) {
-        setCompanies(companies.map(c =>
-          c.id === editingId
-            ? { ...c, ...formData, id: editingId }
-            : c
-        ));
-        addToast('Company updated successfully!', 'success');
-      } else {
-        setCompanies([
-          ...companies,
-          {
-            ...formData,
-            id: Date.now(),
-          } as CompanyFormData,
-        ]);
-        addToast('Company added successfully!', 'success');
-      }
-      setFormData(initialFormData);
-      setEditingId(null);
-      setShowForm(false);
-    }
-  };
-
-  const handleEdit = (id: number) => {
-    const company = companies.find(c => c.id === id);
-    if (company) {
-      const { id: _, ...companyData } = company;
-      setFormData(companyData as Omit<CompanyFormData, 'id'>);
-      setEditingId(id);
-      setShowForm(true);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  };
-
-  const handleDelete = (id: number) => {
-    const company = companies.find(c => c.id === id);
-    if (company) {
-      confirm(
-        {
-          title: 'Delete Company',
-          message: `Are you sure you want to delete "${company.name}"? This action cannot be undone.`,
-          confirmText: 'Delete',
-          cancelText: 'Cancel',
-          isDangerous: true,
-        },
-        () => {
-          setCompanies(companies.filter(c => c.id !== id));
-          addToast(`Company "${company.name}" deleted successfully!`, 'success');
-        }
-      );
-    }
-  };
-
-  const handleCancel = () => {
-    setFormData(initialFormData);
-    setEditingId(null);
-    setShowForm(false);
-  };
+function CompanyCard({
+  company,
+  childrenOf,
+  orgId,
+  depth,
+  onEdit,
+  onAddChild,
+}: {
+  company: Company;
+  childrenOf: Map<string, Company[]>;
+  orgId: string;
+  depth: number;
+  onEdit: (company: Company) => void;
+  onAddChild: (company: Company) => void;
+}) {
+  const children = childrenOf.get(company.id) || [];
 
   return (
-    <div className="space-y-6">
+    <div
+      className={`p-4 rounded-lg border ${
+        depth === 0 ? 'bg-blue-50 border-blue-200' : 'bg-white border-indigo-200'
+      }`}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          {company.logo_url && (
+            <img src={company.logo_url} alt="" className="w-10 h-10 rounded object-contain bg-white border border-gray-200 shrink-0" />
+          )}
+          <h5 className="font-semibold text-gray-900 truncate">{company.name}</h5>
+        </div>
+        <span
+          className={`shrink-0 px-2 py-0.5 rounded-full text-xs font-semibold ${
+            children.length > 0 ? 'bg-indigo-100 text-indigo-700' : 'bg-gray-100 text-gray-500'
+          }`}
+        >
+          {children.length > 0
+            ? `${children.length} child ${children.length === 1 ? 'company' : 'companies'}`
+            : 'No child companies'}
+        </span>
+      </div>
+      <p className="text-sm text-gray-600">Code: {company.code}</p>
+      {company.industry && <p className="text-sm text-gray-600">🏭 {company.industry}</p>}
+      {company.email && <p className="text-sm text-gray-600">📧 {company.email}</p>}
+      {company.phone && <p className="text-sm text-gray-600">📞 {company.phone}</p>}
+
+      <div className="mt-2 flex items-center gap-4 text-sm font-semibold">
+        <Link
+          href={`/hr/organization/${orgId}/company/${company.id}?embedded=true`}
+          className="text-indigo-600 hover:text-indigo-700"
+        >
+          View Details →
+        </Link>
+        <button onClick={() => onEdit(company)} className="text-blue-600 hover:text-blue-700">
+          ✎ Edit
+        </button>
+        <button onClick={() => onAddChild(company)} className="text-green-600 hover:text-green-700">
+          + Add Child
+        </button>
+      </div>
+
+      {children.length > 0 && (
+        <div className="mt-4 pl-4 border-l-2 border-indigo-200 space-y-3">
+          {children.map((child) => (
+            <CompanyCard
+              key={child.id}
+              company={child}
+              childrenOf={childrenOf}
+              orgId={orgId}
+              depth={depth + 1}
+              onEdit={onEdit}
+              onAddChild={onAddChild}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function CompanySettingsPage() {
+  const router = useRouter();
+  const { toasts, addToast, removeToast } = useToast();
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const isHydrated = useAuthStore((state) => state.isHydrated);
+
+  const [organizations, setOrganizations] = useState<Organization[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const selectedCompanyId = useSelectedCompanyId();
+  const [orgForm, setOrgForm] = useState<OrgFormState>(blankOrgForm());
+
+  useEffect(() => {
+    if (isHydrated && !isAuthenticated) {
+      router.push('/auth/login');
+      return;
+    }
+    if (isHydrated && isAuthenticated) {
+      fetchOrganizations();
+    }
+  }, [isHydrated, isAuthenticated, router]);
+
+  const fetchOrganizations = async () => {
+    try {
+      setLoading(true);
+      const response = await apiClient.getOrganizations();
+      setOrganizations(response.data);
+      setError('');
+    } catch (err) {
+      setError(getErrorMessage(err, 'Failed to fetch organizations'));
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const openOrgCreate = () => {
+    setEditing({ kind: 'org' });
+    setOrgForm(blankOrgForm());
+    setError('');
+  };
+
+  const openOrgEdit = (org: Organization) => {
+    setEditing({ kind: 'org', org });
+    setOrgForm(orgToForm(org));
+    setError('');
+  };
+
+  const closeForm = () => {
+    setEditing(null);
+    setOrgForm(blankOrgForm());
+  };
+
+  const replaceOrg = (orgId: string, change: (org: Organization) => Organization) =>
+    setOrganizations((prev) => prev.map((org) => (org.id === orgId ? change(org) : org)));
+
+  const handleOrgSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editing || editing.kind !== 'org') return;
+
+    try {
+      if (!editing.org) {
+        const response = await apiClient.createOrganization(orgPayload(orgForm));
+        setOrganizations((prev) => [...prev, { ...response.data, companies: [] }]);
+        addToast(`Organization "${orgForm.name}" added successfully!`, 'success');
+      } else {
+        const orgId = editing.org.id;
+        const response = await apiClient.updateOrganization(orgId, orgPayload(orgForm, editing.org));
+        replaceOrg(orgId, (org) => ({ ...org, ...response.data, companies: org.companies }));
+        addToast(`Company "${orgForm.name}" updated successfully!`, 'success');
+      }
+      closeForm();
+      setError('');
+    } catch (err) {
+      const message = getErrorMessage(err, 'Failed to save organization');
+      setError(message);
+      addToast(message, 'error');
+      console.error(err);
+    }
+  };
+
+  const orgScoped = selectedCompanyId.startsWith(ORG_PREFIX) &&
+    organizations.some((o) => ORG_PREFIX + o.id === selectedCompanyId);
+  const scoped = !orgScoped && selectedCompanyId !== ALL_COMPANIES &&
+    organizations.some((o) => (o.companies || []).some((c) => c.id === selectedCompanyId));
+  const visibleOrgs = orgScoped
+    ? organizations.filter((o) => ORG_PREFIX + o.id === selectedCompanyId)
+    : scoped
+    ? organizations
+        .filter((o) => (o.companies || []).some((c) => c.id === selectedCompanyId))
+        .map((o) => ({ ...o, companies: subtreeOf(o.companies || [], selectedCompanyId) }))
+    : organizations;
+
+  const ownershipOptions = organizations.flatMap((o) => [
+    o.ownership ?? '',
+    ...(o.companies || []).map((c) => c.ownership ?? ''),
+  ]);
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-indigo-600"></div>
+      </div>
+    );
+  }
+
+  if (editing?.kind === 'company') {
+    const { org, company, parentId } = editing;
+    return (
+      <>
+        <CompanyFormPanel
+          orgId={org.id}
+          orgName={org.name}
+          companies={org.companies || []}
+          company={company}
+          parentId={parentId}
+          ownershipOptions={ownershipOptions}
+          onNotify={addToast}
+          onCancel={closeForm}
+          onSaved={(saved, mode) => {
+            replaceOrg(org.id, (o) => ({
+              ...o,
+              companies:
+                mode === 'created'
+                  ? [...(o.companies || []), saved]
+                  : (o.companies || []).map((c) => (c.id === saved.id ? { ...c, ...saved } : c)),
+            }));
+            closeForm();
+          }}
+        />
+        <ToastContainer toasts={toasts} onClose={removeToast} />
+      </>
+    );
+  }
+
+  if (editing?.kind === 'org') {
+    const isNewOrg = !editing.org;
+    return (
+      <div className="space-y-6 p-6">
+        <div>
+          <h2 className="text-2xl font-bold text-gray-900">
+            {isNewOrg ? 'Add Organization' : 'Edit Company'}
+          </h2>
+          <p className="text-gray-600 mt-1">
+            {isNewOrg ? 'Create a new organization' : editing.org!.name}
+          </p>
+        </div>
+
+        {error && (
+          <div className="p-4 bg-red-50 border border-red-200 rounded-lg text-red-700">{error}</div>
+        )}
+
+        <form
+          onSubmit={handleOrgSubmit}
+          autoComplete="off"
+          className="bg-white rounded-lg shadow-sm p-8 space-y-8"
+        >
+          <CompanyProfileFields
+            form={orgForm}
+            onChange={(patch) => setOrgForm((prev) => ({ ...prev, ...patch }))}
+            onError={setError}
+            ownershipOptions={ownershipOptions}
+            infoExtra={
+              <div>
+                <label className={labelClass}>Parent Company</label>
+                <input
+                  type="text"
+                  value={orgForm.parent_company}
+                  onChange={(e) => setOrgForm({ ...orgForm, parent_company: e.target.value })}
+                  className={inputClass}
+                />
+              </div>
+            }
+          />
+
+          <div className="flex gap-3">
+            <button
+              type="submit"
+              className="px-6 py-2 bg-indigo-600 text-white font-semibold rounded-lg hover:bg-indigo-700 transition"
+            >
+              {isNewOrg ? 'Add Organization' : 'Update Company'}
+            </button>
+            <button
+              type="button"
+              onClick={closeForm}
+              className="px-6 py-2 bg-gray-200 text-gray-700 font-semibold rounded-lg hover:bg-gray-300 transition"
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+        <ToastContainer toasts={toasts} onClose={removeToast} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6 p-6">
       <div className="flex justify-between items-center">
         <div>
           <h2 className="text-2xl font-bold text-gray-900">Company Settings</h2>
           <p className="text-gray-600 mt-1">Manage your organization's companies</p>
         </div>
         <button
-          onClick={() => {
-            setEditingId(null);
-            setFormData({ name: '', code: '' });
-            setShowForm(!showForm);
-          }}
+          onClick={openOrgCreate}
           className="px-4 py-2 bg-indigo-600 text-white font-semibold rounded-lg hover:bg-indigo-700 transition"
         >
-          + Add Company
+          + Add Organization
         </button>
       </div>
 
-      {showForm && (
-        <div className="bg-white rounded-lg shadow-sm p-8">
-          <form onSubmit={handleAddCompany} className="space-y-8">
-            {/* Company Logo Section */}
-            <div className="border-b pb-6">
-              <h3 className="text-lg font-semibold text-gray-900 mb-4">Company Logo</h3>
-              <div className="flex items-start gap-6">
-                <div
-                  onClick={handleLogoClick}
-                  className="w-40 h-40 bg-gray-100 rounded-lg flex items-center justify-center border-2 border-dashed border-gray-300 cursor-pointer hover:bg-gray-50 hover:border-indigo-400 transition flex-shrink-0"
-                >
-                  {formData.logo ? (
-                    <img src={formData.logo} alt="Company Logo" className="w-full h-full object-contain p-2" />
-                  ) : (
-                    <div className="text-center">
-                      <div className="text-4xl mb-2">📁</div>
-                      <span className="text-xs text-gray-400 block">Click to upload</span>
-                      <span className="text-xs text-gray-400 block">or drag & drop</span>
-                    </div>
-                  )}
-                </div>
-                <div className="flex-1">
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/*"
-                    onChange={handleLogoChange}
-                    className="hidden"
-                  />
-                  <div className="space-y-3">
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-2">Upload Logo</label>
-                      <input
-                        type="text"
-                        value={formData.logo || ''}
-                        onChange={(e) => setFormData({ ...formData, logo: e.target.value })}
-                        placeholder="Or enter logo URL"
-                        className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-                      />
-                    </div>
-
-                    <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
-                      <p className="text-xs font-medium text-blue-900 mb-2">✓ Logo Specifications:</p>
-                      <ul className="text-xs text-blue-800 space-y-1">
-                        <li>• Perfect size: <strong>300 × 300 pixels</strong></li>
-                        <li>• Max file size: <strong>5 MB</strong></li>
-                        <li>• Supported: PNG, JPG, GIF, SVG</li>
-                        <li>• Images will be automatically resized if needed</li>
-                      </ul>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Info Section */}
-            <div className="border-b pb-6">
-              <h3 className="text-lg font-semibold text-gray-900 mb-4">Company Information</h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Company Name *</label>
-                  <input
-                    type="text"
-                    value={formData.name}
-                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    placeholder="Enter company name"
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Code *</label>
-                  <input
-                    type="text"
-                    value={formData.code}
-                    onChange={(e) => setFormData({ ...formData, code: e.target.value })}
-                    placeholder="Enter company code"
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Abbreviation</label>
-                  <input
-                    type="text"
-                    value={formData.abbreviation}
-                    onChange={(e) => setFormData({ ...formData, abbreviation: e.target.value })}
-                    placeholder="Enter abbreviation"
-                    maxLength={4}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Legal Company Name</label>
-                  <input
-                    type="text"
-                    value={formData.legalName}
-                    onChange={(e) => setFormData({ ...formData, legalName: e.target.value })}
-                    placeholder="Enter legal company name"
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Ownership</label>
-                  <select
-                    value={formData.ownership}
-                    onChange={(e) => setFormData({ ...formData, ownership: e.target.value })}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-                  >
-                    <option value="">Select ownership type</option>
-                    <option value="Private">Private</option>
-                    <option value="Public">Public</option>
-                    <option value="Government">Government</option>
-                    <option value="Non-Profit">Non-Profit</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Organization Size</label>
-                  <select
-                    value={formData.organizationSize}
-                    onChange={(e) => setFormData({ ...formData, organizationSize: e.target.value })}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-                  >
-                    <option value="">Select organization size</option>
-                    <option value="1 - 50 employees">1 - 50 employees</option>
-                    <option value="51 - 100 employees">51 - 100 employees</option>
-                    <option value="101 - 500 employees">101 - 500 employees</option>
-                    <option value="500 - 1000 employees">500 - 1000 employees</option>
-                    <option value="1000+ employees">1000+ employees</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Industry Type</label>
-                  <select
-                    value={formData.industryType}
-                    onChange={(e) => setFormData({ ...formData, industryType: e.target.value })}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-                  >
-                    <option value="">Select industry type</option>
-                    <option value="Hospitality">Hotels / Resorts / Restaurant</option>
-                    <option value="Technology">Technology</option>
-                    <option value="Healthcare">Healthcare</option>
-                    <option value="Finance">Finance</option>
-                    <option value="Manufacturing">Manufacturing</option>
-                    <option value="Retail">Retail</option>
-                    <option value="Education">Education</option>
-                    <option value="Other">Other</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Parent Company</label>
-                  <input
-                    type="text"
-                    value={formData.parentCompany}
-                    onChange={(e) => setFormData({ ...formData, parentCompany: e.target.value })}
-                    placeholder="Enter parent company name"
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Number of Employees</label>
-                  <input
-                    type="number"
-                    value={formData.employees}
-                    onChange={(e) => setFormData({ ...formData, employees: parseInt(e.target.value) || 0 })}
-                    placeholder="Enter number of employees"
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* About Section */}
-            <div className="border-b pb-6">
-              <h3 className="text-lg font-semibold text-gray-900 mb-4">About Company</h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">VAT/PAN Number</label>
-                  <input
-                    type="text"
-                    value={formData.vatPanNo}
-                    onChange={(e) => setFormData({ ...formData, vatPanNo: e.target.value })}
-                    placeholder="Enter VAT/PAN number"
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Registration Number</label>
-                  <input
-                    type="text"
-                    value={formData.registrationNumber}
-                    onChange={(e) => setFormData({ ...formData, registrationNumber: e.target.value })}
-                    placeholder="Enter registration number"
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Administrator</label>
-                  <input
-                    type="text"
-                    value={formData.administrator}
-                    onChange={(e) => setFormData({ ...formData, administrator: e.target.value })}
-                    placeholder="Enter administrator name"
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Established Date</label>
-                  <input
-                    type="date"
-                    value={formData.establishedDate}
-                    onChange={(e) => setFormData({ ...formData, establishedDate: e.target.value })}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-
-                <div className="md:col-span-2">
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Description</label>
-                  <textarea
-                    value={formData.description}
-                    onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                    placeholder="Enter company description"
-                    rows={4}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Contact Section */}
-            <div className="border-b pb-6">
-              <h3 className="text-lg font-semibold text-gray-900 mb-4">Contact Information</h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Country</label>
-                  <input
-                    type="text"
-                    value={formData.country}
-                    onChange={(e) => setFormData({ ...formData, country: e.target.value })}
-                    placeholder="Enter country"
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Phone Number</label>
-                  <input
-                    type="tel"
-                    value={formData.phoneNumber}
-                    onChange={(e) => setFormData({ ...formData, phoneNumber: e.target.value })}
-                    placeholder="Enter phone number"
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-
-                <div className="md:col-span-2">
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Head Office Address</label>
-                  <textarea
-                    value={formData.headOfficeAddress}
-                    onChange={(e) => setFormData({ ...formData, headOfficeAddress: e.target.value })}
-                    placeholder="Enter head office address"
-                    rows={3}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Email</label>
-                  <input
-                    type="email"
-                    value={formData.email}
-                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                    placeholder="Enter email address"
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Website</label>
-                  <input
-                    type="url"
-                    value={formData.website}
-                    onChange={(e) => setFormData({ ...formData, website: e.target.value })}
-                    placeholder="Enter website URL"
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Form Actions */}
-            <div className="flex gap-3">
-              <button
-                type="submit"
-                className="px-6 py-2 bg-indigo-600 text-white font-semibold rounded-lg hover:bg-indigo-700 transition"
-              >
-                {editingId ? 'Update Company' : 'Add Company'}
-              </button>
-              <button
-                type="button"
-                onClick={handleCancel}
-                className="px-6 py-2 bg-gray-200 text-gray-700 font-semibold rounded-lg hover:bg-gray-300 transition"
-              >
-                Cancel
-              </button>
-            </div>
-          </form>
-        </div>
+      {error && (
+        <div className="p-4 bg-red-50 border border-red-200 rounded-lg text-red-700">{error}</div>
       )}
 
-      <div className="bg-white rounded-lg shadow-sm overflow-hidden">
-        <table className="w-full">
-          <thead className="bg-gray-50 border-b border-gray-200">
-            <tr>
-              <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900">Company Name</th>
-              <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900">Code</th>
-              <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900">Legal Name</th>
-              <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900">Industry</th>
-              <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900">Employees</th>
-              <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900">Status</th>
-              <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-gray-200">
-            {companies.map((company) => (
-              <tr key={company.id} className="hover:bg-gray-50">
-                <td className="px-6 py-4 font-medium text-gray-900">{company.name}</td>
-                <td className="px-6 py-4 text-gray-600">{company.code}</td>
-                <td className="px-6 py-4 text-sm text-gray-600">{company.legalName || '-'}</td>
-                <td className="px-6 py-4 text-sm text-gray-600">{company.industryType || '-'}</td>
-                <td className="px-6 py-4 text-gray-600">{company.employees}</td>
-                <td className="px-6 py-4">
-                  <span className={`px-3 py-1 font-semibold text-xs rounded-full ${
-                    company.status === 'Active'
-                      ? 'bg-green-100 text-green-800'
-                      : 'bg-gray-100 text-gray-800'
-                  }`}>
-                    {company.status}
-                  </span>
-                </td>
-                <td className="px-6 py-4">
-                  <ActionButtons
-                    onEdit={() => handleEdit(company.id as number)}
-                    onDelete={() => handleDelete(company.id as number)}
-                  />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {visibleOrgs.length === 0 ? (
+        <div className="bg-white rounded-lg shadow-md p-12 text-center">
+          <p className="text-gray-600 text-lg">No organizations found</p>
+        </div>
+      ) : (
+        visibleOrgs.map((org) => {
+          const { roots, childrenOf } = groupCompanies(org.companies || []);
+          return (
+            <div key={org.id} className="bg-white rounded-lg shadow-md p-6">
+              <div className="flex justify-between items-start mb-6 pb-6 border-b">
+                <div className="flex items-start gap-4">
+                  {org.logo_url && (
+                    <img src={org.logo_url} alt="" className="w-16 h-16 rounded-lg object-contain bg-white border border-gray-200" />
+                  )}
+                  <div>
+                    <h3 className="text-2xl font-bold text-gray-900">{org.name}</h3>
+                    <p className="text-gray-600 mt-1">📧 {org.email}</p>
+                    {org.phone && <p className="text-gray-600">📞 {org.phone}</p>}
+                    {org.address && (
+                      <p className="text-gray-600">
+                        📍 {org.address}, {org.city}, {org.country}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => openOrgEdit(org)}
+                    className="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700 font-semibold"
+                  >
+                    ✎ Edit
+                  </button>
+                  <button
+                    onClick={() => setEditing({ kind: 'company', org })}
+                    className="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 font-semibold"
+                  >
+                    + Add Company
+                  </button>
+                </div>
+              </div>
+
+              <h4 className="text-lg font-semibold text-gray-900 mb-4">Companies</h4>
+              {roots.length > 0 ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+                  {roots.map((company) => (
+                    <CompanyCard
+                      key={company.id}
+                      company={company}
+                      childrenOf={childrenOf}
+                      orgId={org.id}
+                      depth={0}
+                      onEdit={(c) => setEditing({ kind: 'company', org, company: c })}
+                      onAddChild={(c) => setEditing({ kind: 'company', org, parentId: c.id })}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <p className="text-gray-500 italic">No companies yet</p>
+              )}
+            </div>
+          );
+        })
+      )}
 
       <ToastContainer toasts={toasts} onClose={removeToast} />
-      <ConfirmDialog
-        isOpen={isOpen}
-        options={options}
-        onConfirm={onDialogConfirm}
-        onCancel={onDialogCancel}
-      />
     </div>
   );
 }

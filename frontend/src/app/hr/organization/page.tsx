@@ -1,10 +1,12 @@
 'use client';
 
+import { PageLoader } from '@/components/PageLoader';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/stores/authStore';
 import { apiClient } from '@/lib/api';
 import Link from 'next/link';
+import DatePicker from '@/components/DatePicker';
 
 interface Organization {
   id: string;
@@ -213,7 +215,7 @@ export default function OrganizationPage() {
       <div className="min-h-screen bg-gray-50 flex items-center justify-center">
         <div className="text-center">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600 mx-auto mb-4"></div>
-          <p className="text-gray-600">Loading organizations...</p>
+          <PageLoader />
         </div>
       </div>
     );
@@ -478,11 +480,10 @@ export default function OrganizationPage() {
 
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-2">Established On</label>
-                    <input
-                      type="date"
+                    <DatePicker
                       name="established_on"
                       value={formData.established_on}
-                      onChange={handleInputChange}
+                      onChange={(v) => setFormData((prev) => ({ ...prev, established_on: v }))}
                       className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
                     />
                   </div>
@@ -627,8 +628,8 @@ export default function OrganizationPage() {
                     )}
                   </div>
                   <div className="flex gap-2">
-                    <Link href={`/hr/organization/${org.id}/edit`}>
-                      <button className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 font-semibold">
+                    <Link href="/settings/organization/company">
+                      <button className="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700 font-semibold">
                         ✎ Edit
                       </button>
                     </Link>

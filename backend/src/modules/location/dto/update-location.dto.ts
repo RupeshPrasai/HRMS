@@ -1,6 +1,4 @@
-export class UpdateLocationDto {
-  name?: string;
-  state?: string;
-  street_address?: string;
-  postal_code?: string;
-}
+import { PartialType } from '@nestjs/mapped-types';
+import { CreateLocationDto } from './create-location.dto';
+
+export class UpdateLocationDto extends PartialType(CreateLocationDto) {}

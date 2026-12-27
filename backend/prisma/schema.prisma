@@ -46,6 +46,10 @@ model Organization {
   created_by        String?
 
   companies         Company[]
+  fiscal_years      FiscalYear[]
+  skills            Skill[]
+  job_profiles      JobProfile[]
+  business_units    BusinessUnit[]
 
   @@map("organizations")
 }
@@ -53,6 +57,7 @@ model Organization {
 model Company {
   id                String    @id @default(cuid())
   organization_id   String
+  parent_company_id String?   // For hierarchical company structure
   name              String
   code              String    @unique
   description       String?
@@ -62,6 +67,14 @@ model Company {
   tax_id            String?
   industry          String?
   business_type     String?
+  legal_name        String?
+  abbreviation      String?
+  logo_url          String?
+  ownership         String?
+  org_size          String?
+  administrator     String?
+  org_head          String?
+  established_on    DateTime?
 
   // Address
   address           String?
@@ -87,11 +100,14 @@ model Company {
   created_by        String?
 
   organization      Organization @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+  parent_company    Company? @relation("CompanyHierarchy", fields: [parent_company_id], references: [id], onDelete: SetNull)
+  child_companies   Company[] @relation("CompanyHierarchy")
   branches          Branch[]
   departments       Department[]
   employees         Employee[]
   business_units    BusinessUnit[]
   divisions         Division[]
+  skills            Skill[]
   locations         Location[]
   cost_centers      CostCenter[]
   job_families      JobFamily[]
@@ -101,81 +117,110 @@ model Company {
   organization_trees OrganizationTree[]
 
   @@unique([organization_id, code])
+  @@index([parent_company_id])
   @@map("companies")
 }
 
 model BusinessUnit {
   id                String    @id @default(cuid())
-  company_id        String
+  organization_id   String
+  // Applicability: ORGANIZATION = every company (company_id is null);
+  // COMPANY = the chosen company and, if it is a parent, all its subsidiaries.
+  scope_type        String    @default("COMPANY")
+  company_id        String?
+  parent_id         String?
   name              String
-  code              String    @unique
+  code              String
 
   description       String?
   head_id           String?
+  contact_email     String?
+  contact_phone     String?
+  notes             String?
 
   effective_start   DateTime  @default(now())
   effective_end     DateTime?
-  status            String    @default("ACTIVE") // DRAFT, ACTIVE, INACTIVE
+  status            String    @default("ACTIVE") // ACTIVE, INACTIVE
 
   created_by        String?
   created_at        DateTime  @default(now())
   updated_at        DateTime  @updatedAt
 
-  company           Company  @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  organization      Organization @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+  company           Company?  @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  parent            BusinessUnit?  @relation("BusinessUnitHierarchy", fields: [parent_id], references: [id], onDelete: SetNull)
+  children          BusinessUnit[] @relation("BusinessUnitHierarchy")
+  head              Employee? @relation("BusinessUnitHead", fields: [head_id], references: [id], onDelete: SetNull)
   divisions         Division[]
 
-  @@unique([company_id, code])
+  @@unique([organization_id, code])
+  @@index([company_id])
+  @@index([parent_id])
   @@map("business_units")
 }
 
 model Division {
   id                String    @id @default(cuid())
   company_id        String
-  business_unit_id  String?
+  business_unit_id  String
   parent_id         String?
 
   name              String
-  code              String    @unique
+  code              String
   description       String?
 
   head_id           String?
+  budget_owner_id   String?
   default_location_id String?
   cost_center_id    String?
 
+  division_type     String?
+  contact_email     String?
+  contact_phone     String?
+  notes             String?
+
   effective_start   DateTime  @default(now())
   effective_end     DateTime?
-  status            String    @default("ACTIVE")
+  status            String    @default("ACTIVE") // ACTIVE, INACTIVE
 
   created_by        String?
   created_at        DateTime  @default(now())
   updated_at        DateTime  @updatedAt
 
   company           Company  @relation(fields: [company_id], references: [id], onDelete: Cascade)
-  business_unit     BusinessUnit? @relation(fields: [business_unit_id], references: [id], onDelete: SetNull)
+  business_unit     BusinessUnit @relation(fields: [business_unit_id], references: [id], onDelete: Restrict)
   parent            Division? @relation("SubDivisions", fields: [parent_id], references: [id], onDelete: SetNull)
   sub_divisions     Division[] @relation("SubDivisions")
+  head              Employee? @relation("DivisionHead", fields: [head_id], references: [id], onDelete: SetNull)
+  budget_owner      Employee? @relation("DivisionBudgetOwner", fields: [budget_owner_id], references: [id], onDelete: SetNull)
   departments       Department[]
   cost_center       CostCenter? @relation(fields: [cost_center_id], references: [id], onDelete: SetNull)
 
   @@unique([company_id, code])
   @@index([parent_id])
+  @@index([business_unit_id])
   @@map("divisions")
 }
 
 model Location {
   id                String    @id @default(cuid())
   company_id        String
-  code              String    @unique
+  code              String
 
   name              String
+  description       String?
   location_type     String    // HEAD_OFFICE, BRANCH, FACTORY, PROJECT_OFFICE, WAREHOUSE, REMOTE, CLIENT_SITE
+  location_group    String?
+  geo_zone          String?
 
   // Address
   country           String
-  state             String?
+  street_address    String?   // Address Line 1
+  address_line2     String?
+  state             String?   // Province / State
   district          String?
-  city              String
-  street_address    String?
+  city              String?   // Municipality / City
+  ward_number       String?
   postal_code       String?
 
   // Coordinates
@@ -189,7 +234,10 @@ model Location {
   location_manager_id String?
 
   time_zone         String    @default("UTC")
+  weekly_hours      Float?
+  working_days      String?   // comma separated, e.g. SUN,MON,TUE
   cost_center_id    String?
+  notes             String?
 
   effective_start   DateTime  @default(now())
   effective_end     DateTime?
@@ -200,6 +248,7 @@ model Location {
   updated_at        DateTime  @updatedAt
 
   company           Company  @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  manager           Employee? @relation("LocationManager", fields: [location_manager_id], references: [id], onDelete: SetNull)
   branches          Branch[]
   positions         Position[]
   cost_center       CostCenter? @relation(fields: [cost_center_id], references: [id], onDelete: SetNull)
@@ -277,9 +326,15 @@ model Department {
   description       String?
 
   // Manager
-  manager_id        String?
+  manager_id        String?   // Head of Department
+  budget_owner_id   String?
   default_location_id String?
   cost_center_id    String?
+
+  department_type   String?
+  contact_email     String?
+  contact_phone     String?
+  notes             String?
 
   effective_start   DateTime  @default(now())
   effective_end     DateTime?
@@ -290,6 +345,7 @@ model Department {
   updated_at        DateTime  @updatedAt
 
   company           Company  @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  budget_owner      Employee? @relation("DepartmentBudgetOwner", fields: [budget_owner_id], references: [id], onDelete: SetNull)
   division          Division? @relation(fields: [division_id], references: [id], onDelete: SetNull)
   branch           Branch?   @relation(fields: [branch_id], references: [id], onDelete: SetNull)
   parent            Department? @relation("SubDepartments", fields: [parent_id], references: [id], onDelete: SetNull)
@@ -307,21 +363,35 @@ model Department {
 }
 
 model JobFamily {
-  id                String    @id @default(cuid())
-  company_id        String?
+  id                    String    @id @default(cuid())
+  company_id            String?
 
-  code              String    @unique
-  name              String
-  description       String?
+  code                  String    @unique
+  name                  String
+  description           String?
+  job_family_type       String?
+  parent_job_family_id  String?
 
-  status            String    @default("ACTIVE")
+  business_unit_id      String?
+  division_id           String?
+  department_id         String?
+  job_level_range       String?
 
-  created_by        String?
-  created_at        DateTime  @default(now())
-  updated_at        DateTime  @updatedAt
+  job_family_owner_id   String?
+  hr_business_partner_id String?
 
-  company           Company? @relation(fields: [company_id], references: [id], onDelete: Cascade)
-  jobs              Job[]
+  effective_from        DateTime?
+  effective_to          DateTime?
+  status                String    @default("ACTIVE")
+
+  created_by            String?
+  created_at            DateTime  @default(now())
+  updated_at            DateTime  @updatedAt
+
+  company               Company? @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  parent_family         JobFamily? @relation("ParentChild", fields: [parent_job_family_id], references: [id], onDelete: SetNull)
+  child_families        JobFamily[] @relation("ParentChild")
+  jobs                  Job[]
 
   @@map("job_families")
 }
@@ -559,6 +629,11 @@ model OrganizationTreeNode {
 
 model Employee {
   id                String    @id @default(cuid())
+  headed_business_units BusinessUnit[] @relation("BusinessUnitHead")
+  headed_divisions  Division[] @relation("DivisionHead")
+  budgeted_divisions Division[] @relation("DivisionBudgetOwner")
+  budgeted_departments Department[] @relation("DepartmentBudgetOwner")
+  managed_locations Location[] @relation("LocationManager")
   company_id        String
   branch_id         String?
   department_id     String
@@ -611,6 +686,9 @@ model Employee {
 
   // Photos & Documents
   profile_photo_url String?
+
+  // JSON object: remaining Add Employee form fields (identity, payroll, bank, schedule, access)
+  details           String?
 
   // Status & Timestamps
   is_active         Boolean  @default(true)
@@ -817,4 +895,147 @@ model AuditLog {
   @@index([performed_by])
   @@index([created_at])
   @@map("audit_logs")
+}
+
+model FiscalYear {
+  id              String   @id @default(cuid())
+  organization_id String
+  name            String
+  start_date      DateTime
+  end_date        DateTime
+  applicable_from DateTime
+  applicable_to   DateTime
+  category        String   @default("Global")
+
+  created_at      DateTime @default(now())
+  updated_at      DateTime @updatedAt
+
+  organization    Organization      @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+  months          FiscalYearMonth[]
+
+  @@index([organization_id])
+  @@map("fiscal_years")
+}
+
+model FiscalYearMonth {
+  id             String   @id @default(cuid())
+  fiscal_year_id String
+  month_no       Int
+  display_name   String
+  start_date     DateTime
+  end_date       DateTime
+
+  fiscal_year    FiscalYear @relation(fields: [fiscal_year_id], references: [id], onDelete: Cascade)
+
+  @@index([fiscal_year_id])
+  @@map("fiscal_year_months")
+}
+
+
+// Skills library: org-wide catalogue of skills with a configurable proficiency scale.
+model Skill {
+  id                    String    @id @default(cuid())
+  organization_id       String
+  // Owning company: visible to it and its subsidiaries. Null = legacy / org-wide.
+  company_id            String?
+  code                  String
+  name                  String
+  skill_type            String
+  category              String
+  description           String
+  keywords              String?
+  skill_family          String?
+  subcategory           String?
+  related_skill_id      String?
+  skill_owner           String?
+  proficiency_scale     Int       @default(5)
+  // JSON array: [{ level: 1, name: "Awareness", description: "..." }]
+  proficiency_levels    String
+  is_mandatory          Boolean   @default(false)
+  required_for_recruitment Boolean @default(false)
+  certification_required Boolean  @default(false)
+  periodic_reassessment Boolean   @default(false)
+  assessment_method     String?
+  review_frequency      String?
+  status                String    @default("Active")
+  effective_from        DateTime?
+  is_critical           Boolean   @default(false)
+
+  created_at            DateTime  @default(now())
+  updated_at            DateTime  @updatedAt
+
+  organization          Organization @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+  company               Company?  @relation(fields: [company_id], references: [id], onDelete: SetNull)
+  related_skill         Skill?    @relation("RelatedSkill", fields: [related_skill_id], references: [id], onDelete: SetNull)
+  related_by            Skill[]   @relation("RelatedSkill")
+  job_profile_skills    JobProfileSkill[]
+
+  @@unique([organization_id, code])
+  @@index([organization_id])
+  @@map("skills")
+}
+
+model JobProfile {
+  id                String    @id @default(cuid())
+  organization_id   String
+  code              String
+  title             String
+  job_family        String?
+  job_level         String?
+  employment_type   String    @default("Full-time")
+  summary           String
+  responsibilities  String?
+  qualifications    String?
+  min_experience    Int?
+  max_experience    Int?
+  reports_to        String?
+  status            String    @default("Active")
+  effective_from    DateTime?
+  effective_to      DateTime?
+
+  job_purpose       String?
+  job_category      String?
+  decision_authority String?
+  has_direct_reports Boolean  @default(false)
+  kpis              String?
+  min_education     String?
+  field_of_study    String?
+  certifications    String?
+  // JSON array: [{ name, level, required }]
+  competencies      String?
+  job_grade         String?
+  career_track      String?
+  salary_min        Float?
+  salary_max        Float?
+  previous_profile  String?
+  next_profile      String?
+  // JSON arrays of names
+  business_units    String?
+  locations         String?
+  allow_inheritance Boolean   @default(true)
+  require_approval  Boolean   @default(true)
+
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+
+  organization      Organization @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+  skills            JobProfileSkill[]
+
+  @@unique([organization_id, code])
+  @@index([organization_id])
+  @@map("job_profiles")
+}
+
+model JobProfileSkill {
+  id               String   @id @default(cuid())
+  job_profile_id   String
+  skill_id         String
+  required_level   Int      @default(1)
+  is_mandatory     Boolean  @default(true)
+
+  job_profile      JobProfile @relation(fields: [job_profile_id], references: [id], onDelete: Cascade)
+  skill            Skill      @relation(fields: [skill_id], references: [id], onDelete: Cascade)
+
+  @@unique([job_profile_id, skill_id])
+  @@map("job_profile_skills")
 }

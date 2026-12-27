@@ -2,6 +2,49 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --c-50: 243 245 253;
+  --c-100: 230 234 251;
+  --c-200: 205 214 248;
+  --c-300: 168 183 242;
+  --c-400: 109 135 233;
+  --c-500: 72 105 228;
+  --c-600: 47 84 224;
+  --c-700: 40 71 190;
+  --c-800: 33 59 157;
+  --c-900: 26 46 123;
+
+  /* Header colours; default follows the button colour. */
+  --h-from: var(--c-800);
+  --h-to: var(--c-400);
+  --h-1: var(--c-600);
+  --h-2: var(--c-500);
+  --h-3: var(--c-400);
+  --h-fg: 255 255 255;
+}
+
+.header-banner {
+  background-image: linear-gradient(to right, rgb(var(--h-from)), rgb(var(--h-to)));
+}
+
+.header-level-1 { background-color: rgb(var(--h-1)); color: rgb(var(--h-fg)); }
+.header-level-2 { background-color: rgb(var(--h-2)); color: rgb(var(--h-fg)); }
+.header-level-3 { background-color: rgb(var(--h-3)); color: rgb(var(--h-fg)); }
+
+/* Optional: colour the top bar too. */
+[data-color-topbar] .app-topbar {
+  background-color: rgb(var(--h-1));
+  border-color: rgb(var(--h-1));
+}
+
+[data-color-topbar] .app-topbar .app-topbar-text {
+  color: rgb(var(--h-fg));
+}
+
+[data-color-topbar] .app-topbar .app-topbar-icon:hover {
+  background-color: rgb(var(--h-fg) / 0.15);
+}
+
 * {
   margin: 0;
   padding: 0;
@@ -48,4 +91,106 @@ html {
 
 .animate-slideIn {
   animation: slideIn 0.3s ease-out;
+}
+
+/*
+ * Text box style (Appearance > Text Box Style).
+ * :where() keeps the field list from adding specificity; the html[...] prefix
+ * is enough to win over the Tailwind classes on each screen.
+ */
+html[data-field-style='rounded'] { --field-radius: 8px; --list-radius: 8px; --item-radius: 6px; }
+html[data-field-style='curved'] { --field-radius: 16px; --list-radius: 16px; --item-radius: 10px; }
+html[data-field-style='pill'] { --field-radius: 999px; --list-radius: 20px; --item-radius: 999px; }
+html[data-field-style='square'] { --field-radius: 0px; --list-radius: 0px; --item-radius: 0px; }
+html[data-field-style='filled'] { --field-radius: 10px; --list-radius: 10px; --item-radius: 6px; }
+html[data-field-style='underline'] { --field-radius: 0px; --list-radius: 8px; --item-radius: 4px; }
+
+html[data-field-style]:not([data-field-style='default'])
+  :where(input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='hidden']), select, textarea):not(.app-topbar *) {
+  border-radius: var(--field-radius);
+}
+
+/* A tall box with fully round ends would clip its text. */
+html[data-field-style='pill'] textarea {
+  border-radius: 20px;
+}
+
+html[data-field-style='filled']
+  :where(input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='hidden']), select, textarea):not(.app-topbar *) {
+  background-color: #eef1f6;
+  border-color: transparent;
+}
+
+html[data-field-style='underline']
+  :where(input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='hidden']), select, textarea):not(.app-topbar *) {
+  background-color: transparent;
+  border-width: 0 0 2px 0;
+  box-shadow: none;
+}
+
+html[data-field-style='underline']
+  :where(input, select, textarea):focus:not(.app-topbar *) {
+  border-color: rgb(var(--c-600));
+}
+
+/*
+ * The open dropdown list. Browsers without customisable selects
+ * (currently Firefox and Safari) keep their own list.
+ */
+@supports (appearance: base-select) {
+  html[data-field-style]:not([data-field-style='default']) select:not([multiple], [size]),
+  html[data-field-style]:not([data-field-style='default']) select:not([multiple], [size])::picker(select) {
+    appearance: base-select;
+  }
+
+  html[data-field-style]:not([data-field-style='default']) select:not([multiple], [size]) {
+    min-height: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  html[data-field-style]:not([data-field-style='default']) select::picker-icon {
+    content: '';
+    flex-shrink: 0;
+    width: 6px;
+    height: 6px;
+    margin-left: auto;
+    border: solid #475569;
+    border-width: 0 2px 2px 0;
+    transform: translateY(-2px) rotate(45deg);
+  }
+
+  html[data-field-style]:not([data-field-style='default']) select::picker(select) {
+    margin-block: 4px;
+    min-width: anchor-size(width);
+    max-height: 280px;
+    padding: 6px;
+    border: 1px solid #e2e8f0;
+    border-radius: var(--list-radius);
+    background: #fff;
+    box-shadow: 0 10px 25px rgb(15 23 42 / 0.12);
+  }
+
+  html[data-field-style]:not([data-field-style='default']) select option {
+    padding: 8px 12px;
+    border-radius: var(--item-radius);
+    color: #111827;
+    background: transparent;
+  }
+
+  html[data-field-style]:not([data-field-style='default']) select option::checkmark {
+    display: none;
+  }
+
+  html[data-field-style]:not([data-field-style='default']) select option:hover,
+  html[data-field-style]:not([data-field-style='default']) select option:focus-visible {
+    background: rgb(var(--c-100));
+    outline: none;
+  }
+
+  html[data-field-style]:not([data-field-style='default']) select option:checked {
+    background: rgb(var(--c-600));
+    color: #fff;
+  }
 }

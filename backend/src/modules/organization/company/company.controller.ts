@@ -40,6 +40,33 @@ export class CompanyController {
     return this.companyService.findAll(organizationId);
   }
 
+  @Get('hierarchy/parent-companies')
+  @ApiResponse({
+    status: 200,
+    description: 'Get all parent companies (root level)',
+  })
+  getParentCompanies(@Param('organizationId') organizationId: string) {
+    return this.companyService.getParentCompanies(organizationId);
+  }
+
+  @Get(':id/hierarchy')
+  @ApiResponse({
+    status: 200,
+    description: 'Get company hierarchy tree',
+  })
+  getHierarchy(@Param('id') id: string) {
+    return this.companyService.getHierarchy(id);
+  }
+
+  @Get(':id/children')
+  @ApiResponse({
+    status: 200,
+    description: 'Get child companies',
+  })
+  getChildCompanies(@Param('id') id: string) {
+    return this.companyService.getChildCompanies(id);
+  }
+
   @Get(':id')
   @ApiResponse({
     status: 200,

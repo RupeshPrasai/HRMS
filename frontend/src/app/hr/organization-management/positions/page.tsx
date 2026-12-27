@@ -1,10 +1,12 @@
 'use client';
 
+import { PageLoader } from '@/components/PageLoader';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/stores/authStore';
 import { apiClient } from '@/lib/api';
 import Link from 'next/link';
+import DatePicker from '@/components/DatePicker';
 
 export default function PositionsPage() {
   const router = useRouter();
@@ -90,7 +92,7 @@ export default function PositionsPage() {
   };
 
   if (!isHydrated || !isAuthenticated) {
-    return <div className="text-center pt-20">Loading...</div>;
+    return <PageLoader />;
   }
 
   return (
@@ -135,7 +137,7 @@ export default function PositionsPage() {
                     type="submit"
                     form="position-form"
                     disabled={submitting}
-                    className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+                    className="px-6 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
                   >
                     {submitting ? (
                       <>
@@ -193,8 +195,8 @@ export default function PositionsPage() {
                 <div>
                   <h2 className="text-lg font-bold text-gray-900 mb-6 pb-3 border-b border-gray-200">Effective Dates</h2>
                   <div className="grid grid-cols-2 gap-6">
-                    <div><label className="block text-sm font-semibold text-gray-700 mb-2">Effective Start Date</label><input type="date" value={formData.effective_start_date} onChange={(e) => setFormData({ ...formData, effective_start_date: e.target.value })} className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent" required /></div>
-                    <div><label className="block text-sm font-semibold text-gray-700 mb-2">Effective End Date</label><input type="date" value={formData.effective_end_date} onChange={(e) => setFormData({ ...formData, effective_end_date: e.target.value })} className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent" /></div>
+                    <div><label className="block text-sm font-semibold text-gray-700 mb-2">Effective Start Date</label><DatePicker value={formData.effective_start_date} onChange={(v) => setFormData({ ...formData, effective_start_date: v })} className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent" required /></div>
+                    <div><label className="block text-sm font-semibold text-gray-700 mb-2">Effective End Date</label><DatePicker value={formData.effective_end_date} onChange={(v) => setFormData({ ...formData, effective_end_date: v })} className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent" /></div>
                   </div>
                 </div>
 

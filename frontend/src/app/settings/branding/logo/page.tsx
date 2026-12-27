@@ -19,7 +19,7 @@ export default function LogoPage() {
           <div className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center bg-gray-50">
             <img src={logoUrl} alt="Company Logo" className="mx-auto mb-4 h-20 object-contain" />
             <p className="text-gray-600 mb-4">Drag and drop your logo here or click to browse</p>
-            <button className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium">
+            <button className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium">
               Choose File
             </button>
             <p className="text-xs text-gray-500 mt-2">PNG, JPG, GIF up to 5MB</p>

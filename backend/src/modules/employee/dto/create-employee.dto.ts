@@ -4,6 +4,7 @@ import {
   IsOptional,
   IsDateString,
   IsEnum,
+  IsObject,
 } from 'class-validator';
 
 export enum EmploymentType {
@@ -11,6 +12,9 @@ export enum EmploymentType {
   PART_TIME = 'PART_TIME',
   CONTRACT = 'CONTRACT',
   TEMPORARY = 'TEMPORARY',
+  PERMANENT = 'PERMANENT',
+  PROBATION = 'PROBATION',
+  INTERN = 'INTERN',
 }
 
 export enum EmploymentStatus {
@@ -22,6 +26,14 @@ export enum EmploymentStatus {
 }
 
 export class CreateEmployeeDto {
+  @IsOptional()
+  @IsString()
+  employee_id?: string;
+
+  @IsOptional()
+  @IsObject()
+  details?: Record<string, unknown>;
+
   @IsString()
   first_name: string;
 
@@ -136,6 +148,7 @@ export class CreateEmployeeDto {
   @IsEnum(EmploymentType)
   employment_type: EmploymentType;
 
+  @IsOptional()
   @IsEnum(EmploymentStatus)
   employment_status?: EmploymentStatus;
 

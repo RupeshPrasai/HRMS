@@ -9,9 +9,13 @@ import {
   HttpCode,
   HttpStatus,
   Query,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags, ApiResponse } from '@nestjs/swagger';
 import { EmployeeService } from './employee.service';
+import { CreateQuickEmployeeDto } from './dto/create-quick-employee.dto';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
 
@@ -39,6 +43,22 @@ export class EmployeeController {
     @Query('departmentId') departmentId?: string,
   ) {
     return this.employeeService.findAll(companyId, departmentId);
+  }
+
+  @Post('quick')
+  quickCreate(@Body() dto: CreateQuickEmployeeDto) {
+    return this.employeeService.quickCreate(dto);
+  }
+
+  @Get('next-id')
+  async nextId() {
+    return { employee_id: await this.employeeService.generateEmployeeId() };
+  }
+
+  @Post(':id/documents')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024 } }))
+  addDocument(@Param('id') id: string, @Body('document_type') type: string, @UploadedFile() file: any) {
+    return this.employeeService.addDocument(id, type, file);
   }
 
   @Get(':id')

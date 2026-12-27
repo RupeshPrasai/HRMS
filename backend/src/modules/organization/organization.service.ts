@@ -7,10 +7,15 @@ import { UpdateOrganizationDto } from './dto/update-organization.dto';
 export class OrganizationService {
   constructor(private prisma: PrismaService) {}
 
+  private withParsedDates<T extends { established_on?: string }>(dto: T) {
+    const { established_on, ...rest } = dto;
+    return established_on ? { ...rest, established_on: new Date(established_on) } : rest;
+  }
+
   async create(createOrgDto: CreateOrganizationDto) {
     try {
       return await this.prisma.organization.create({
-        data: createOrgDto,
+        data: this.withParsedDates(createOrgDto),
       });
     } catch (error) {
       if (error.code === 'P2002') {
@@ -59,7 +64,7 @@ export class OrganizationService {
 
     return await this.prisma.organization.update({
       where: { id },
-      data: updateOrgDto,
+      data: this.withParsedDates(updateOrgDto),
     });
   }
 

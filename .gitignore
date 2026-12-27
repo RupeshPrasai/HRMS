@@ -36,6 +36,9 @@ yarn-error.log*
 *.sqlite
 prisma/dev.db
 
+# Uploaded employee files
+backend/uploads/
+
 # Misc
 .cache/
 *.pem

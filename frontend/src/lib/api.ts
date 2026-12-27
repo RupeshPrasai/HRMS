@@ -89,6 +89,152 @@ class ApiClient {
     return this.client.delete(`/organizations/${id}`);
   }
 
+  // Fiscal years
+  async getFiscalYears(organizationId: string) {
+    return this.client.get(`/organizations/${organizationId}/fiscal-years`);
+  }
+
+  async createFiscalYear(organizationId: string, data: any) {
+    return this.client.post(`/organizations/${organizationId}/fiscal-years`, data);
+  }
+
+  async updateFiscalYear(organizationId: string, id: string, data: any) {
+    return this.client.patch(`/organizations/${organizationId}/fiscal-years/${id}`, data);
+  }
+
+  async deleteFiscalYear(organizationId: string, id: string) {
+    return this.client.delete(`/organizations/${organizationId}/fiscal-years/${id}`);
+  }
+
+  // Skills
+  async getSkills(organizationId: string, companyId?: string) {
+    const params = companyId ? `?companyId=${encodeURIComponent(companyId)}` : '';
+    return this.client.get(`/organizations/${organizationId}/skills${params}`);
+  }
+
+  async createSkill(organizationId: string, data: any) {
+    return this.client.post(`/organizations/${organizationId}/skills`, data);
+  }
+
+  async updateSkill(organizationId: string, id: string, data: any) {
+    return this.client.patch(`/organizations/${organizationId}/skills/${id}`, data);
+  }
+
+  async deleteSkill(organizationId: string, id: string) {
+    return this.client.delete(`/organizations/${organizationId}/skills/${id}`);
+  }
+
+  // Job profiles
+  async getJobProfiles(organizationId: string) {
+    return this.client.get(`/organizations/${organizationId}/job-profiles`);
+  }
+
+  async createJobProfile(organizationId: string, data: any) {
+    return this.client.post(`/organizations/${organizationId}/job-profiles`, data);
+  }
+
+  async updateJobProfile(organizationId: string, id: string, data: any) {
+    return this.client.patch(`/organizations/${organizationId}/job-profiles/${id}`, data);
+  }
+
+  async deleteJobProfile(organizationId: string, id: string) {
+    return this.client.delete(`/organizations/${organizationId}/job-profiles/${id}`);
+  }
+
+  // Job families
+  async getJobFamilies(organizationId: string, companyId?: string) {
+    const params = companyId ? `?companyId=${encodeURIComponent(companyId)}` : '';
+    return this.client.get(`/organizations/${organizationId}/job-families${params}`);
+  }
+
+  async createJobFamily(organizationId: string, data: any) {
+    return this.client.post(`/organizations/${organizationId}/job-families`, data);
+  }
+
+  async updateJobFamily(organizationId: string, id: string, data: any) {
+    return this.client.patch(`/organizations/${organizationId}/job-families/${id}`, data);
+  }
+
+  async deleteJobFamily(organizationId: string, id: string) {
+    return this.client.delete(`/organizations/${organizationId}/job-families/${id}`);
+  }
+
+  // Business units
+  async getBusinessUnits(organizationId: string, companyId?: string) {
+    const params = companyId ? `?companyId=${encodeURIComponent(companyId)}` : '';
+    return this.client.get(`/organizations/${organizationId}/business-units${params}`);
+  }
+
+  async createBusinessUnit(organizationId: string, data: any) {
+    return this.client.post(`/organizations/${organizationId}/business-units`, data);
+  }
+
+  async updateBusinessUnit(organizationId: string, id: string, data: any) {
+    return this.client.patch(`/organizations/${organizationId}/business-units/${id}`, data);
+  }
+
+  async deleteBusinessUnit(organizationId: string, id: string) {
+    return this.client.delete(`/organizations/${organizationId}/business-units/${id}`);
+  }
+
+  // Divisions
+  async getDivisions(organizationId: string, companyId?: string) {
+    const params = companyId ? `?companyId=${encodeURIComponent(companyId)}` : '';
+    return this.client.get(`/organizations/${organizationId}/divisions${params}`);
+  }
+
+  async createDivision(organizationId: string, data: any) {
+    return this.client.post(`/organizations/${organizationId}/divisions`, data);
+  }
+
+  async updateDivision(organizationId: string, id: string, data: any) {
+    return this.client.patch(`/organizations/${organizationId}/divisions/${id}`, data);
+  }
+
+  async deleteDivision(organizationId: string, id: string) {
+    return this.client.delete(`/organizations/${organizationId}/divisions/${id}`);
+  }
+
+  // Departments (organization-scoped)
+  async getOrgDepartments(organizationId: string, companyId?: string) {
+    const params = companyId ? `?companyId=${encodeURIComponent(companyId)}` : '';
+    return this.client.get(`/organizations/${organizationId}/departments${params}`);
+  }
+
+  async createOrgDepartment(organizationId: string, data: any) {
+    return this.client.post(`/organizations/${organizationId}/departments`, data);
+  }
+
+  async updateOrgDepartment(organizationId: string, id: string, data: any) {
+    return this.client.patch(`/organizations/${organizationId}/departments/${id}`, data);
+  }
+
+  async deleteOrgDepartment(organizationId: string, id: string) {
+    return this.client.delete(`/organizations/${organizationId}/departments/${id}`);
+  }
+
+  async getCostCenters(organizationId: string) {
+    return this.client.get(`/organizations/${organizationId}/cost-centers`);
+  }
+
+  // Locations
+  async getLocations(organizationId: string, companyId?: string) {
+    const params = companyId ? `?companyId=${encodeURIComponent(companyId)}` : '';
+    return this.client.get(`/organizations/${organizationId}/locations${params}`);
+  }
+
+  async createLocation(organizationId: string, data: any) {
+    return this.client.post(`/organizations/${organizationId}/locations`, data);
+  }
+
+  async updateLocation(organizationId: string, id: string, data: any) {
+    return this.client.patch(`/organizations/${organizationId}/locations/${id}`, data);
+  }
+
+  async deleteLocation(organizationId: string, id: string) {
+    return this.client.delete(`/organizations/${organizationId}/locations/${id}`);
+  }
+
   // Companies endpoints
   async getCompanies(organizationId: string) {
     return this.client.get(`/organizations/${organizationId}/companies`);
@@ -104,6 +250,22 @@ class ApiClient {
 
   async updateCompany(id: string, data: any) {
     return this.client.patch(`/organizations/*/companies/${id}`, data);
+  }
+
+  async deleteCompany(id: string) {
+    return this.client.delete(`/organizations/*/companies/${id}`);
+  }
+
+  async getCompanyHierarchy(companyId: string) {
+    return this.client.get(`/organizations/*/companies/${companyId}/hierarchy`);
+  }
+
+  async getChildCompanies(parentCompanyId: string) {
+    return this.client.get(`/organizations/*/companies/${parentCompanyId}/children`);
+  }
+
+  async getParentCompanies(organizationId: string) {
+    return this.client.get(`/organizations/${organizationId}/companies/hierarchy/parent-companies`);
   }
 
   // Departments endpoints
@@ -150,6 +312,21 @@ class ApiClient {
     return this.client.get(`/employees/email/${email}`);
   }
 
+  async getNextEmployeeId() {
+    return this.client.get('/employees/next-id');
+  }
+
+  async uploadEmployeeDocument(id: string, documentType: string, file: File) {
+    const form = new FormData();
+    form.append('document_type', documentType);
+    form.append('file', file);
+    return this.client.post(`/employees/${id}/documents`, form, { headers: { 'Content-Type': 'multipart/form-data' } });
+  }
+
+  async createQuickEmployee(data: any) {
+    return this.client.post('/employees/quick', data);
+  }
+
   async createEmployee(data: any) {
     return this.client.post('/employees', data);
   }
@@ -172,3 +349,9 @@ class ApiClient {
 }
 
 export const apiClient = new ApiClient();
+
+export function getErrorMessage(err: unknown, fallback: string): string {
+  const message = (err as { response?: { data?: { message?: string | string[] } } })?.response?.data?.message;
+  if (Array.isArray(message)) return message.join(', ');
+  return message || fallback;
+}

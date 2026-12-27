@@ -1,10 +1,12 @@
 'use client';
 
+import { PageLoader } from '@/components/PageLoader';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/stores/authStore';
 import { apiClient } from '@/lib/api';
 import Link from 'next/link';
+import DatePicker from '@/components/DatePicker';
 
 export default function CostCentersPage() {
   const router = useRouter();
@@ -97,7 +99,7 @@ export default function CostCentersPage() {
   };
 
   if (!isHydrated || !isAuthenticated) {
-    return <div className="text-center pt-20">Loading...</div>;
+    return <PageLoader />;
   }
 
   return (
@@ -144,8 +146,8 @@ export default function CostCentersPage() {
                 <textarea value={formData.description} onChange={(e) => setFormData({ ...formData, description: e.target.value })} placeholder="Cost center description" className="w-full px-4 py-2 border border-gray-300 rounded-lg" rows={2} />
               </div>
               <div className="grid grid-cols-2 gap-4">
-                <div><label className="block text-sm font-medium text-gray-700 mb-1">Effective Start Date *</label><input type="date" value={formData.effective_start_date} onChange={(e) => setFormData({ ...formData, effective_start_date: e.target.value })} className="w-full px-4 py-2 border border-gray-300 rounded-lg" required /></div>
-                <div><label className="block text-sm font-medium text-gray-700 mb-1">Effective End Date</label><input type="date" value={formData.effective_end_date} onChange={(e) => setFormData({ ...formData, effective_end_date: e.target.value })} className="w-full px-4 py-2 border border-gray-300 rounded-lg" /></div>
+                <div><label className="block text-sm font-medium text-gray-700 mb-1">Effective Start Date *</label><DatePicker value={formData.effective_start_date} onChange={(v) => setFormData({ ...formData, effective_start_date: v })} className="w-full px-4 py-2 border border-gray-300 rounded-lg" required /></div>
+                <div><label className="block text-sm font-medium text-gray-700 mb-1">Effective End Date</label><DatePicker value={formData.effective_end_date} onChange={(v) => setFormData({ ...formData, effective_end_date: v })} className="w-full px-4 py-2 border border-gray-300 rounded-lg" /></div>
               </div>
               <div className="flex gap-3">
                 <button type="submit" className="px-6 py-2 bg-teal-600 text-white rounded-lg hover:bg-teal-700">

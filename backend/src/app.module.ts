@@ -7,6 +7,10 @@ import { DepartmentModule } from '@/modules/department/department.module';
 import { EmployeeModule } from '@/modules/employee/employee.module';
 import { BusinessUnitModule } from '@/modules/business-unit/business-unit.module';
 import { DivisionModule } from '@/modules/division/division.module';
+import { FiscalYearModule } from '@/modules/fiscal-year/fiscal-year.module';
+import { SkillModule } from '@/modules/skill/skill.module';
+import { JobProfileModule } from '@/modules/job-profile/job-profile.module';
+import { JobFamilyModule } from '@/modules/job-family/job-family.module';
 import { LocationModule } from '@/modules/location/location.module';
 // import { GradeModule } from '@/modules/grade/grade.module';
 // import { JobModule } from '@/modules/job/job.module';
@@ -25,6 +29,10 @@ import { LocationModule } from '@/modules/location/location.module';
     DivisionModule,
     DepartmentModule,
     LocationModule,
+    FiscalYearModule,
+    SkillModule,
+    JobProfileModule,
+    JobFamilyModule,
     EmployeeModule,
     // GradeModule,
     // JobModule,

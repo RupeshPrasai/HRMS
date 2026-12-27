@@ -1,5 +1,6 @@
 'use client';
 
+import { PageLoader } from '@/components/PageLoader';
 import SettingsSidebar from '@/components/SettingsSidebar';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuthStore } from '@/stores/authStore';
@@ -23,7 +24,7 @@ export default function SettingsLayout({
   }, [isHydrated, isAuthenticated, router, isEmbedded]);
 
   if (!isHydrated || (!isAuthenticated && !isEmbedded)) {
-    return <div className="text-center pt-20">Loading...</div>;
+    return <PageLoader />;
   }
 
   // If embedded in iframe, don't show sidebar

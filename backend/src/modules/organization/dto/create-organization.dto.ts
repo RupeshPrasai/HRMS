@@ -1,4 +1,6 @@
-import { IsString, IsEmail, IsOptional, IsUrl, IsDateString } from 'class-validator';
+import { IsString, IsEmail, IsOptional, IsUrl, IsDateString, Matches, MaxLength } from 'class-validator';
+
+const IMAGE_SOURCE = /^(https?:\/\/\S+|data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+)$/;
 
 export class CreateOrganizationDto {
   @IsString()
@@ -13,11 +15,15 @@ export class CreateOrganizationDto {
   description?: string;
 
   @IsOptional()
-  @IsUrl()
+  @IsString()
+  @MaxLength(900000)
+  @Matches(IMAGE_SOURCE, { message: 'logo_url must be an http(s) URL or a base64 image' })
   logo_url?: string;
 
   @IsOptional()
-  @IsUrl()
+  @IsString()
+  @MaxLength(900000)
+  @Matches(IMAGE_SOURCE, { message: 'header_logo_url must be an http(s) URL or a base64 image' })
   header_logo_url?: string;
 
   @IsOptional()

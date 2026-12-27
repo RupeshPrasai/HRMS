@@ -1,9 +1,10 @@
 'use client';
 
+import { PageLoader } from '@/components/PageLoader';
 import { useState, useEffect } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import { useAuthStore } from '@/stores/authStore';
-import { apiClient } from '@/lib/api';
+import { apiClient, getErrorMessage } from '@/lib/api';
 import Link from 'next/link';
 
 interface Company {
@@ -16,6 +17,32 @@ interface Company {
   city?: string;
   currency?: string;
   timezone?: string;
+  parent_company_id?: string;
+  industry?: string;
+  country?: string;
+  description?: string;
+  legal_name?: string;
+  abbreviation?: string;
+  logo_url?: string;
+  ownership?: string;
+  org_size?: string;
+  tax_id?: string;
+  registration_number?: string;
+  administrator?: string;
+  org_head?: string;
+  established_on?: string;
+  website?: string;
+  parent_company?: { name: string } | null;
+  child_companies?: Company[];
+}
+
+function Info({ label, value }: { label: string; value?: string | null }) {
+  return (
+    <div>
+      <p className="text-sm text-gray-600">{label}</p>
+      <p className="text-lg font-semibold text-gray-900 break-words">{value || '—'}</p>
+    </div>
+  );
 }
 
 interface Branch {
@@ -47,10 +74,13 @@ export default function CompanyDetailsPage() {
   const [company, setCompany] = useState<Company | null>(null);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
+  const [childCompanies, setChildCompanies] = useState<Company[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [showBranchForm, setShowBranchForm] = useState(false);
   const [showDeptForm, setShowDeptForm] = useState(false);
+  const [showChildCompanyForm, setShowChildCompanyForm] = useState(false);
+  const [expandedChildren, setExpandedChildren] = useState<Set<string>>(new Set());
   const router = useRouter();
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
 
@@ -69,6 +99,18 @@ export default function CompanyDetailsPage() {
     name: '',
     code: '',
     description: '',
+  });
+
+  const [childCompanyData, setChildCompanyData] = useState({
+    name: '',
+    code: '',
+    description: '',
+    industry: '',
+    country: '',
+    email: '',
+    phone: '',
+    address: '',
+    city: '',
   });
 
   const isHydrated = useAuthStore((state) => state.isHydrated);
@@ -91,6 +133,16 @@ export default function CompanyDetailsPage() {
 
       const deptRes = await apiClient.getDepartments(companyId);
       setDepartments(deptRes.data);
+
+      // Fetch child companies (using the getChildren endpoint)
+      try {
+        const childRes = await apiClient.getChildCompanies(companyId);
+        setChildCompanies(childRes.data || []);
+      } catch (err) {
+        // If endpoint doesn't exist yet, just set empty array
+        console.log('Child companies endpoint not available yet');
+        setChildCompanies([]);
+      }
 
       setError('');
     } catch (err: any) {
@@ -124,12 +176,67 @@ export default function CompanyDetailsPage() {
     }
   };
 
+  const handleAddChildCompany = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!childCompanyData.name || !childCompanyData.code) {
+      setError('Company name and code are required');
+      return;
+    }
+
+    try {
+      const response = await apiClient.createCompany(orgId, {
+        ...childCompanyData,
+        parent_company_id: companyId,
+      });
+      setChildCompanies([...childCompanies, response.data]);
+      setChildCompanyData({
+        name: '',
+        code: '',
+        description: '',
+        industry: '',
+        country: '',
+        email: '',
+        phone: '',
+        address: '',
+        city: '',
+      });
+      setShowChildCompanyForm(false);
+      setError('');
+    } catch (err: any) {
+      setError(getErrorMessage(err, 'Failed to create child company'));
+      console.error(err);
+    }
+  };
+
+  const toggleChildExpanded = (childId: string) => {
+    const newExpanded = new Set(expandedChildren);
+    if (newExpanded.has(childId)) {
+      newExpanded.delete(childId);
+    } else {
+      newExpanded.add(childId);
+    }
+    setExpandedChildren(newExpanded);
+  };
+
+  const handleDeleteChildCompany = async (childId: string) => {
+    if (!confirm('Are you sure you want to delete this child company?')) {
+      return;
+    }
+    try {
+      await apiClient.deleteCompany(childId);
+      setChildCompanies(childCompanies.filter(c => c.id !== childId));
+    } catch (err: any) {
+      setError('Failed to delete child company');
+      console.error(err);
+    }
+  };
+
   if (loading) {
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center">
         <div className="text-center">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600 mx-auto mb-4"></div>
-          <p className="text-gray-600">Loading company details...</p>
+          <PageLoader />
         </div>
       </div>
     );
@@ -140,7 +247,7 @@ export default function CompanyDetailsPage() {
       <div className="min-h-screen bg-gray-50 flex items-center justify-center">
         <div className="text-center">
           <p className="text-red-600 text-lg">Company not found</p>
-          <Link href="/hr/organization" className="text-indigo-600 mt-4 inline-block hover:text-indigo-700">
+          <Link href="/settings/organization/company?embedded=true" className="px-4 py-2 bg-indigo-600 text-white font-semibold rounded-lg hover:bg-indigo-700 transition mt-4 inline-block">
             ← Back to Organizations
           </Link>
         </div>
@@ -153,11 +260,16 @@ export default function CompanyDetailsPage() {
       {/* Header */}
       <header className="bg-white shadow-sm sticky top-0 z-10">
         <div className="max-w-7xl mx-auto px-4 py-6 flex justify-between items-center">
-          <div>
-            <h1 className="text-3xl font-bold text-gray-900">{company.name}</h1>
-            <p className="text-gray-600 mt-1">Company Code: {company.code}</p>
+          <div className="flex items-center gap-4">
+            {company.logo_url && (
+              <img src={company.logo_url} alt="" className="w-16 h-16 rounded-lg object-contain bg-white border border-gray-200" />
+            )}
+            <div>
+              <h1 className="text-3xl font-bold text-gray-900">{company.name}</h1>
+              <p className="text-gray-600 mt-1">Company Code: {company.code}</p>
+            </div>
           </div>
-          <Link href="/hr/organization" className="text-indigo-600 hover:text-indigo-700">
+          <Link href="/settings/organization/company?embedded=true" className="px-4 py-2 bg-indigo-600 text-white font-semibold rounded-lg hover:bg-indigo-700 transition">
             ← Back to Organizations
           </Link>
         </div>
@@ -171,33 +283,50 @@ export default function CompanyDetailsPage() {
           </div>
         )}
 
-        {/* Company Info */}
-        <div className="bg-white rounded-lg shadow-md p-6 mb-8">
-          <h2 className="text-2xl font-bold mb-6 text-gray-900">Company Information</h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div>
-              <p className="text-sm text-gray-600">Email</p>
-              <p className="text-lg font-semibold text-gray-900">{company.email || 'N/A'}</p>
+        {/* Company Information */}
+        <div className="bg-white rounded-lg shadow-md p-6 mb-8 space-y-8">
+          <div className="border-b pb-6">
+            <h2 className="text-xl font-bold mb-4 text-gray-900">Company Information</h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <Info label="Company Name" value={company.name} />
+              <Info label="Company Code" value={company.code} />
+              <Info label="Abbreviation" value={company.abbreviation} />
+              <Info label="Legal Company Name" value={company.legal_name} />
+              <Info label="Parent Company" value={company.parent_company?.name} />
+              <Info label="Ownership" value={company.ownership} />
+              <Info label="Organization Size" value={company.org_size} />
+              <Info label="Industry Type" value={company.industry} />
+              <Info label="Currency" value={company.currency || 'USD'} />
+              <Info label="Timezone" value={company.timezone || 'UTC'} />
             </div>
-            <div>
-              <p className="text-sm text-gray-600">Phone</p>
-              <p className="text-lg font-semibold text-gray-900">{company.phone || 'N/A'}</p>
+          </div>
+
+          <div className="border-b pb-6">
+            <h2 className="text-xl font-bold mb-4 text-gray-900">About Company</h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <Info label="VAT/PAN Number" value={company.tax_id} />
+              <Info label="Registration Number" value={company.registration_number} />
+              <Info label="Organization Head" value={company.org_head} />
+              <Info label="Administrator" value={company.administrator} />
+              <Info
+                label="Established Date"
+                value={company.established_on ? new Date(company.established_on).toLocaleDateString() : undefined}
+              />
+              <div className="md:col-span-2">
+                <Info label="Description" value={company.description} />
+              </div>
             </div>
-            <div>
-              <p className="text-sm text-gray-600">Address</p>
-              <p className="text-lg font-semibold text-gray-900">{company.address || 'N/A'}</p>
-            </div>
-            <div>
-              <p className="text-sm text-gray-600">City</p>
-              <p className="text-lg font-semibold text-gray-900">{company.city || 'N/A'}</p>
-            </div>
-            <div>
-              <p className="text-sm text-gray-600">Currency</p>
-              <p className="text-lg font-semibold text-gray-900">{company.currency || 'USD'}</p>
-            </div>
-            <div>
-              <p className="text-sm text-gray-600">Timezone</p>
-              <p className="text-lg font-semibold text-gray-900">{company.timezone || 'UTC'}</p>
+          </div>
+
+          <div>
+            <h2 className="text-xl font-bold mb-4 text-gray-900">Contact Information</h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <Info label="Country" value={company.country} />
+              <Info label="Phone Number" value={company.phone} />
+              <Info label="Head Office Address" value={company.address} />
+              <Info label="City" value={company.city} />
+              <Info label="Email" value={company.email} />
+              <Info label="Website" value={company.website} />
             </div>
           </div>
         </div>
@@ -294,6 +423,220 @@ export default function CompanyDetailsPage() {
                     )}
                   </div>
                 </Link>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Child Companies Section */}
+        <div className="bg-white rounded-lg shadow-md p-6 mb-8">
+          <div className="flex justify-between items-center mb-6">
+            <h2 className="text-2xl font-bold text-gray-900">Child Companies</h2>
+            <button
+              onClick={() => setShowChildCompanyForm(!showChildCompanyForm)}
+              className="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700 font-semibold"
+            >
+              {showChildCompanyForm ? 'Cancel' : '+ Add Child Company'}
+            </button>
+          </div>
+
+          {/* Add Child Company Form */}
+          {showChildCompanyForm && (
+            <form onSubmit={handleAddChildCompany} className="bg-gray-50 p-6 rounded-lg mb-6 space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Company Name *
+                  </label>
+                  <input
+                    type="text"
+                    value={childCompanyData.name}
+                    onChange={(e) => setChildCompanyData({ ...childCompanyData, name: e.target.value })}
+                    placeholder="e.g., Siddharth Hotels Ltd"
+                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Company Code *
+                  </label>
+                  <input
+                    type="text"
+                    value={childCompanyData.code}
+                    onChange={(e) => setChildCompanyData({ ...childCompanyData, code: e.target.value })}
+                    placeholder="e.g., SHL"
+                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Industry
+                  </label>
+                  <input
+                    type="text"
+                    value={childCompanyData.industry}
+                    onChange={(e) => setChildCompanyData({ ...childCompanyData, industry: e.target.value })}
+                    placeholder="e.g., Hotels / Resorts"
+                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Country
+                  </label>
+                  <input
+                    type="text"
+                    value={childCompanyData.country}
+                    onChange={(e) => setChildCompanyData({ ...childCompanyData, country: e.target.value })}
+                    placeholder="e.g., Nepal"
+                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Email
+                  </label>
+                  <input
+                    type="email"
+                    value={childCompanyData.email}
+                    onChange={(e) => setChildCompanyData({ ...childCompanyData, email: e.target.value })}
+                    placeholder="info@example.com"
+                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Phone
+                  </label>
+                  <input
+                    type="tel"
+                    value={childCompanyData.phone}
+                    onChange={(e) => setChildCompanyData({ ...childCompanyData, phone: e.target.value })}
+                    placeholder="+977 1 XXXXXXX"
+                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                  />
+                </div>
+
+                <div className="md:col-span-2">
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Address
+                  </label>
+                  <textarea
+                    value={childCompanyData.address}
+                    onChange={(e) => setChildCompanyData({ ...childCompanyData, address: e.target.value })}
+                    placeholder="Company address"
+                    rows={2}
+                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    City
+                  </label>
+                  <input
+                    type="text"
+                    value={childCompanyData.city}
+                    onChange={(e) => setChildCompanyData({ ...childCompanyData, city: e.target.value })}
+                    placeholder="e.g., Kathmandu"
+                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Description
+                  </label>
+                  <textarea
+                    value={childCompanyData.description}
+                    onChange={(e) => setChildCompanyData({ ...childCompanyData, description: e.target.value })}
+                    placeholder="Company description"
+                    rows={2}
+                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="flex gap-3">
+                <button
+                  type="submit"
+                  className="bg-indigo-600 text-white px-6 py-2 rounded-lg hover:bg-indigo-700 font-semibold"
+                >
+                  Add Child Company
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* Child Companies List */}
+          {childCompanies.length === 0 ? (
+            <p className="text-gray-500 italic">No child companies yet</p>
+          ) : (
+            <div className="space-y-3">
+              {childCompanies.map((child) => (
+                <div
+                  key={child.id}
+                  className="border border-gray-200 rounded-lg p-4 hover:shadow-md transition"
+                >
+                  <div className="flex justify-between items-start">
+                    <div className="flex-1">
+                      <Link
+                        href={`/hr/organization/${orgId}/company/${child.id}`}
+                        className="text-lg font-semibold text-indigo-600 hover:text-indigo-700"
+                      >
+                        {child.name}
+                      </Link>
+                      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-3 text-sm">
+                        <div>
+                          <p className="text-gray-600">Code</p>
+                          <p className="font-semibold text-gray-900">{child.code}</p>
+                        </div>
+                        {child.industry && (
+                          <div>
+                            <p className="text-gray-600">Industry</p>
+                            <p className="font-semibold text-gray-900">{child.industry}</p>
+                          </div>
+                        )}
+                        {child.country && (
+                          <div>
+                            <p className="text-gray-600">Country</p>
+                            <p className="font-semibold text-gray-900">{child.country}</p>
+                          </div>
+                        )}
+                        {child.city && (
+                          <div>
+                            <p className="text-gray-600">City</p>
+                            <p className="font-semibold text-gray-900">{child.city}</p>
+                          </div>
+                        )}
+                      </div>
+                      {child.description && (
+                        <p className="text-sm text-gray-600 mt-3">{child.description}</p>
+                      )}
+                    </div>
+                    <div className="flex gap-2 ml-4">
+                      <Link
+                        href={`/hr/organization/${orgId}/company/${child.id}`}
+                        className="px-3 py-1 bg-blue-100 text-blue-700 rounded hover:bg-blue-200 text-sm font-medium"
+                      >
+                        View
+                      </Link>
+                      <button
+                        onClick={() => handleDeleteChildCompany(child.id)}
+                        className="px-3 py-1 bg-red-100 text-red-700 rounded hover:bg-red-200 text-sm font-medium"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                </div>
               ))}
             </div>
           )}

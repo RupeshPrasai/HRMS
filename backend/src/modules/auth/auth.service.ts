@@ -86,6 +86,10 @@ export class AuthService {
       throw new UnauthorizedException('Invalid username or password');
     }
 
+    if (!user.is_active) {
+      throw new UnauthorizedException('This account is inactive. Contact HR.');
+    }
+
     // Update last login
     await this.prisma.user.update({
       where: { id: user.id },

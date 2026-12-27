@@ -44,7 +44,7 @@ export default function TwoFactorAuthPage() {
           <div>
             <h3 className="font-semibold text-gray-900 mb-3">Backup Codes</h3>
             <p className="text-sm text-gray-600 mb-3">Keep these codes safe. Use them if you lose access to your authentication app.</p>
-            <button className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium">
+            <button className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium">
               Generate New Backup Codes
             </button>
           </div>

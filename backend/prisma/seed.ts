@@ -98,6 +98,8 @@ async function main() {
     console.log('🏢 Creating business unit...');
     const businessUnit = await prisma.businessUnit.create({
       data: {
+        organization_id: organization.id,
+        scope_type: 'COMPANY',
         company_id: company.id,
         name: 'Technology Services',
         code: 'BU-TECH',

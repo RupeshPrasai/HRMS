@@ -13,7 +13,7 @@ export default function ImportHoursPage() {
           <div className="text-center">
             <p className="text-gray-900 font-medium mb-2">📁 Drop your file here or click to browse</p>
             <p className="text-sm text-gray-600 mb-4">Supported formats: CSV, XLS, XLSX</p>
-            <button className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium">
+            <button className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium">
               Choose File
             </button>
           </div>

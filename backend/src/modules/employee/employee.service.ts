@@ -2,58 +2,215 @@ import { Injectable, NotFoundException, ConflictException, BadRequestException }
 import { PrismaService } from '@/common/database/prisma.service';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
+import { visibleOwnerIds } from '@/common/company-scope';
+import { randomBytes, randomUUID } from 'crypto';
+import { CreateQuickEmployeeDto } from './dto/create-quick-employee.dto';
+import { mkdir, writeFile } from 'fs/promises';
+import { join } from 'path';
 
 @Injectable()
 export class EmployeeService {
   constructor(private prisma: PrismaService) {}
 
   async create(createEmployeeDto: CreateEmployeeDto) {
-    // Verify company exists
     const company = await this.prisma.company.findUnique({
       where: { id: createEmployeeDto.company_id },
     });
-
     if (!company) {
       throw new NotFoundException('Company not found');
     }
 
-    // Verify department exists
+    // The department must belong to this company or one of its parent companies.
     const department = await this.prisma.department.findUnique({
       where: { id: createEmployeeDto.department_id },
     });
-
     if (!department) {
       throw new NotFoundException('Department not found');
     }
+    const companies = await this.prisma.company.findMany({
+      where: { organization_id: company.organization_id },
+      select: { id: true, parent_company_id: true },
+    });
+    if (!visibleOwnerIds(companies, company.id).includes(department.company_id)) {
+      throw new BadRequestException('Department is not available to the selected company');
+    }
 
-    // Generate employee ID if not provided
-    const employeeId = await this.generateEmployeeId(company.id);
+    const employeeId = createEmployeeDto.employee_id?.trim() || (await this.generateEmployeeId());
 
     try {
       return await this.prisma.employee.create({
-        data: {
-          ...createEmployeeDto,
-          employee_id: employeeId,
-        },
-        include: {
-          department: true,
-          company: true,
-          reporting_manager: {
-            select: {
-              id: true,
-              first_name: true,
-              last_name: true,
-              job_title: true,
-            },
-          },
-        },
+        data: { ...this.toData(createEmployeeDto), employee_id: employeeId } as any,
+        include: { department: true, company: true },
       });
     } catch (error) {
       if (error.code === 'P2002') {
-        throw new ConflictException('Employee with this email already exists');
+        throw new ConflictException('An employee with this email or Employee ID already exists');
       }
       throw error;
     }
+  }
+
+  /**
+   * One-page quick employee. Creates the employee record and, when access is "allow",
+   * a login with a generated password (returned once, stored only as the login encoding).
+   */
+  async quickCreate(dto: CreateQuickEmployeeDto) {
+    const company = await this.prisma.company.findUnique({ where: { id: dto.company_id } });
+    if (!company) throw new NotFoundException('Company not found');
+
+    const department = await this.prisma.department.findUnique({ where: { id: dto.department_id } });
+    if (!department) throw new NotFoundException('Department not found');
+
+    const companies = await this.prisma.company.findMany({
+      where: { organization_id: company.organization_id },
+      select: { id: true, parent_company_id: true },
+    });
+    if (!visibleOwnerIds(companies, company.id).includes(department.company_id)) {
+      throw new BadRequestException('Department is not available to the selected company');
+    }
+
+    if (dto.reports_to_id) {
+      const manager = await this.prisma.employee.findUnique({ where: { id: dto.reports_to_id } });
+      if (!manager) throw new BadRequestException('Reports To employee not found');
+    }
+
+    const email = (dto.work_email || dto.home_email || '').trim().toLowerCase();
+    if (!email) throw new BadRequestException('Enter a work email or a home email');
+    const loginRequested = dto.access === 'allow';
+
+    const [existingEmployee, existingUser] = await Promise.all([
+      this.prisma.employee.findUnique({ where: { email } }),
+      loginRequested
+        ? this.prisma.user.findFirst({ where: { OR: [{ email }, { username: email }] } })
+        : Promise.resolve(null),
+    ]);
+    if (existingEmployee) throw new ConflictException('An employee with this email already exists');
+    if (existingUser) throw new ConflictException('A user with this email already exists');
+
+    const password = loginRequested ? randomBytes(9).toString('base64url') : null;
+    const employeeCode = dto.employee_id?.trim() || (await this.generateEmployeeId());
+    const first_name = dto.first_name.trim();
+    const last_name = dto.last_name.trim();
+
+    // Fields without a column go into `details`.
+    const details = {
+      quick_add: true,
+      access: dto.access,
+      system_role: dto.system_role || (loginRequested ? 'Employee' : null),
+      preferred_name: dto.preferred_name || null,
+      marital_status: dto.marital_status || null,
+      street2: dto.street2 || null,
+      pay_schedule: dto.pay_schedule || null,
+      pay_type: dto.pay_type || null,
+      pay_rate: dto.pay_rate || null,
+      pay_period: dto.pay_period || null,
+      work_extension: dto.work_phone_ext || null,
+      division_id: dto.division_id || null,
+      hire_packet: dto.hire_packet === 'yes',
+    };
+
+    const employee = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.employee.create({
+        data: {
+          company_id: company.id,
+          department_id: department.id,
+          employee_id: employeeCode,
+          first_name,
+          middle_name: dto.middle_name?.trim() || null,
+          last_name,
+          email,
+          personal_email: dto.home_email?.trim().toLowerCase() || null,
+          office_email: dto.work_email?.trim().toLowerCase() || null,
+          date_of_birth: dto.birth_date ? new Date(dto.birth_date) : null,
+          gender: dto.gender || null,
+          phone: dto.home_phone || null,
+          mobile: dto.mobile_phone || null,
+          office_phone: dto.work_phone || null,
+          permanent_address: dto.street1 || null,
+          permanent_city: dto.city || null,
+          permanent_state: dto.province || null,
+          permanent_postal: dto.postal_code || null,
+          permanent_country: dto.country || null,
+          job_title: dto.job_title.trim(),
+          employment_type: 'TEMPORARY',
+          employment_status: dto.employment_status || 'ACTIVE',
+          joined_date: new Date(dto.hire_date),
+          reporting_to_id: dto.reports_to_id || null,
+          work_location: dto.location || null,
+          details: JSON.stringify(details),
+        },
+        include: { department: true, company: true },
+      });
+      if (loginRequested) {
+        await tx.user.create({
+          data: {
+            username: email,
+            email,
+            password_hash: Buffer.from(password!).toString('base64'),
+            first_name,
+            last_name,
+            employee_id: row.id,
+          },
+        });
+      }
+      return row;
+    });
+
+    return {
+      employee,
+      login_created: loginRequested,
+      username: loginRequested ? email : null,
+      temporary_password: password,
+    };
+  }
+
+  /** Next free EMP-0001 style code. */
+  async generateEmployeeId(): Promise<string> {
+    const rows = await this.prisma.employee.findMany({
+      where: { employee_id: { startsWith: 'EMP-' } },
+      select: { employee_id: true },
+    });
+    const max = rows.reduce((m, r) => Math.max(m, Number(r.employee_id.slice(4)) || 0), 0);
+    return `EMP-${String(max + 1).padStart(4, '0')}`;
+  }
+
+  async addDocument(employeeId: string, documentType: string, file: any) {
+    if (!file) throw new BadRequestException('No file uploaded');
+    const employee = await this.prisma.employee.findUnique({ where: { id: employeeId } });
+    if (!employee) throw new NotFoundException('Employee not found');
+
+    const extensions: Record<string, string> = { 'application/pdf': '.pdf', 'image/jpeg': '.jpg', 'image/png': '.png' };
+    const ext = extensions[file.mimetype];
+    if (!ext) throw new BadRequestException('Only PDF, JPG or PNG files are allowed');
+
+    // Stored outside any publicly served folder; the file name is never taken from the client.
+    const relative = join('uploads', 'employee-documents', employee.id, `${randomUUID()}${ext}`);
+    await mkdir(join(process.cwd(), 'uploads', 'employee-documents', employee.id), { recursive: true });
+    await writeFile(join(process.cwd(), relative), file.buffer);
+
+    const doc = await this.prisma.document.create({
+      data: {
+        employee_id: employee.id,
+        document_type: documentType || 'OTHER',
+        title: documentType || file.originalname,
+        file_url: relative.replace(/\\/g, '/'),
+        file_name: file.originalname,
+        file_size: BigInt(file.size),
+        mime_type: file.mimetype,
+      },
+    });
+    return { id: doc.id, title: doc.title, file_name: doc.file_name };
+  }
+
+  /** Converts DTO values to what Prisma stores (dates, JSON details). */
+  private toData(dto: Partial<CreateEmployeeDto>) {
+    const { employee_id, details, date_of_birth, joined_date, ...rest } = dto;
+    return {
+      ...rest,
+      ...(date_of_birth ? { date_of_birth: new Date(date_of_birth) } : {}),
+      ...(joined_date ? { joined_date: new Date(joined_date) } : {}),
+      ...(details ? { details: JSON.stringify(details) } : {}),
+    };
   }
 
   async findAll(companyId?: string, departmentId?: string) {
@@ -171,9 +328,9 @@ export class EmployeeService {
     }
 
     try {
-      return await this.prisma.employee.update({
+      const updated = await this.prisma.employee.update({
         where: { id },
-        data: updateEmployeeDto,
+        data: this.toData(updateEmployeeDto) as any,
         include: {
           department: true,
           company: true,
@@ -187,6 +344,13 @@ export class EmployeeService {
           },
         },
       });
+
+      // An employee who is no longer active cannot log in. Leave or on-leave keeps the login.
+      if (updateEmployeeDto.employment_status) {
+        const loginAllowed = !['INACTIVE', 'RESIGNED', 'TERMINATED'].includes(updateEmployeeDto.employment_status);
+        await this.prisma.user.updateMany({ where: { employee_id: id }, data: { is_active: loginAllowed } });
+      }
+      return updated;
     } catch (error) {
       if (error.code === 'P2002') {
         throw new ConflictException('Employee with this email already exists');
@@ -218,22 +382,6 @@ export class EmployeeService {
     return await this.prisma.employee.delete({
       where: { id },
     });
-  }
-
-  private async generateEmployeeId(companyId: string): Promise<string> {
-    const company = await this.prisma.company.findUnique({
-      where: { id: companyId },
-    });
-
-    const count = await this.prisma.employee.count({
-      where: { company_id: companyId },
-    });
-
-    const companyCode = company?.code || 'EMP';
-    const year = new Date().getFullYear();
-    const sequence = String(count + 1).padStart(5, '0');
-
-    return `${companyCode}${year}${sequence}`;
   }
 
   async getEmployeesByManager(managerId: string) {

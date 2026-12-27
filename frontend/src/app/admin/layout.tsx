@@ -1,9 +1,11 @@
 'use client';
 
+import { PageLoader } from '@/components/PageLoader';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/stores/authStore';
 import { useEffect } from 'react';
 import { DashboardSidebar } from '@/components/DashboardSidebar';
+import { TopBar } from '@/components/TopBar';
 
 export default function AdminLayout({
   children,
@@ -21,7 +23,7 @@ export default function AdminLayout({
   }, [isHydrated, isAuthenticated, router]);
 
   if (!isHydrated || !isAuthenticated) {
-    return <div className="text-center pt-20">Loading...</div>;
+    return <PageLoader />;
   }
 
   return (
@@ -29,11 +31,7 @@ export default function AdminLayout({
       <DashboardSidebar />
 
       <div className="ml-[232px] min-h-screen flex flex-col">
-        <header className="h-[72px] bg-white border-b border-[#e6e9f2] flex items-center px-8 sticky top-0 z-30">
-          <div className="flex items-center gap-2 text-sm text-gray-600">
-            <span className="text-[#c4cad9]">Administration</span>
-          </div>
-        </header>
+        <TopBar />
 
         <main className="w-full">
           {children}
