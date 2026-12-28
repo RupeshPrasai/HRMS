@@ -1,9 +1,13 @@
+import { ApiBearerAuth } from '@nestjs/swagger';
+import { Access } from '@/common/auth/decorators';
 import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { FiscalYearService } from './fiscal-year.service';
 import { CreateFiscalYearDto, UpdateFiscalYearDto } from './dto/fiscal-year.dto';
 
 @ApiTags('Fiscal Years')
+@ApiBearerAuth()
+@Access('ORGANIZATION')
 @Controller('organizations/:organizationId/fiscal-years')
 export class FiscalYearController {
   constructor(private readonly service: FiscalYearService) {}

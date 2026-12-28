@@ -13,7 +13,7 @@ import {
 } from '@/lib/bsCalendar';
 
 /**
- * Shared date picker with an English (AD) / Nepali (BS) calendar toggle.
+ * Shared date and date range pickers with an English (AD) / Nepali (BS) calendar toggle.
  * value / onChange always use an AD ISO string (YYYY-MM-DD); the BS calendar only changes how it is shown.
  * The chosen calendar is remembered (localStorage) and shared by every picker.
  */
@@ -103,6 +103,153 @@ function UsaFlag({ className = 'h-4' }: { className?: string }) {
 const CalendarFlag = ({ mode, className }: { mode: Mode; className?: string }) =>
   mode === 'BS' ? <NepalFlag className={className} /> : <UsaFlag className={className} />;
 
+// The month a calendar opens on: the given date, else today.
+const anchorView = (m: Mode, iso: string) => {
+  const base = iso || toIso(new Date());
+  if (m === 'AD') {
+    const d = fromIso(base);
+    return { y: d.getFullYear(), m: d.getMonth() };
+  }
+  const bs = isoToBs(base) || isoToBs(toIso(new Date()))!;
+  return { y: bs.year, m: bs.month };
+};
+
+const showDate = (mode: Mode, iso: string) => {
+  if (!iso || mode === 'AD') return iso;
+  const bs = isoToBs(iso);
+  return bs ? `${bs.year}-${pad(bs.month + 1)}-${pad(bs.day)}` : iso;
+};
+
+/** Open state of a popup calendar; it closes on an outside click or Escape. */
+function usePopup() {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+  return { open, setOpen, ref };
+}
+
+interface CalendarProps {
+  mode: Mode;
+  onToggleMode: () => void;
+  view: { y: number; m: number };
+  setView: (v: { y: number; m: number }) => void;
+  isSelected: (iso: string) => boolean;
+  isBetween?: (iso: string) => boolean;
+  blocked: (iso: string) => boolean;
+  onPick: (iso: string) => void;
+  footer: React.ReactNode;
+}
+
+/** The popup month grid shared by the single date and date range pickers. */
+function CalendarPopup({ mode, onToggleMode, view, setView, isSelected, isBetween, blocked, onPick, footer }: CalendarProps) {
+  const minYear = mode === 'AD' ? AD_MIN_YEAR : BS_FIRST_YEAR;
+  const maxYear = mode === 'AD' ? AD_MAX_YEAR : BS_LAST_YEAR;
+
+  const shift = (delta: number) => {
+    const total = view.y * 12 + view.m + delta;
+    const y = Math.floor(total / 12);
+    if (y < minYear || y > maxYear) return;
+    setView({ y, m: total - y * 12 });
+  };
+
+  const { lead, cells } = buildMonth(mode, view.y, view.m);
+  const today = toIso(new Date());
+  const monthNames = mode === 'AD' ? AD_MONTHS : BS_MONTH_NAMES;
+  const years = Array.from({ length: maxYear - minYear + 1 }, (_, i) => minYear + i);
+  const selectClass = 'bg-transparent text-sm font-semibold text-gray-900 hover:bg-gray-100 rounded px-1 py-0.5 cursor-pointer outline-none';
+
+  return (
+    <div data-calendar className="absolute left-0 top-full mt-1 z-[60] w-72 bg-white border border-gray-200 rounded-lg shadow-xl p-3 text-gray-900">
+      <div className="flex items-center justify-between mb-2">
+        <button
+          type="button"
+          onClick={onToggleMode}
+          className="px-3 py-0.5 rounded bg-gray-100 text-xs font-bold text-indigo-600 hover:bg-gray-200"
+          title={mode === 'AD' ? 'Switch to Nepali calendar (BS)' : 'Switch to English calendar (AD)'}
+        >
+          {mode === 'AD' ? 'NE' : 'EN'}
+        </button>
+        <span className="flex items-center gap-1.5 text-[11px] text-gray-500">
+          <CalendarFlag mode={mode} className="h-3.5" />
+          {mode === 'AD' ? 'English calendar (AD)' : 'Nepali calendar (BS)'}
+        </span>
+      </div>
+
+      <div data-cal-head className="flex items-center justify-between mb-2">
+        <button type="button" onClick={() => shift(-1)} className="w-7 h-7 rounded hover:bg-gray-100">‹</button>
+        <div className="flex items-center gap-1">
+          <select value={view.m} onChange={(e) => setView({ ...view, m: Number(e.target.value) })} className={selectClass}>
+            {monthNames.map((n, i) => (
+              <option key={n} value={i}>{n}</option>
+            ))}
+          </select>
+          <select value={view.y} onChange={(e) => setView({ ...view, y: Number(e.target.value) })} className={selectClass}>
+            {years.map((y) => (
+              <option key={y} value={y}>{y}</option>
+            ))}
+          </select>
+        </div>
+        <button type="button" onClick={() => shift(1)} className="w-7 h-7 rounded hover:bg-gray-100">›</button>
+      </div>
+
+      <div className="grid grid-cols-7 text-center text-xs text-gray-500 mb-1">
+        {WEEKDAYS.map((w) => <span key={w} className="py-1">{w}</span>)}
+      </div>
+      <div data-cal-grid className="grid grid-cols-7 gap-y-1 text-center text-sm">
+        {Array.from({ length: lead }, (_, i) => <span key={`b${i}`} />)}
+        {cells.map((c) => {
+          const selected = isSelected(c.iso);
+          const between = !selected && !!isBetween?.(c.iso);
+          return (
+            <button
+              type="button"
+              key={c.iso}
+              data-cal-day
+              data-selected={selected || undefined}
+              data-in-range={between || undefined}
+              disabled={blocked(c.iso)}
+              onClick={() => onPick(c.iso)}
+              className={`mx-auto w-8 h-8 rounded-full ${
+                selected
+                  ? 'bg-indigo-600 text-white'
+                  : between
+                  ? 'bg-indigo-100 text-indigo-800'
+                  : c.iso === today
+                  ? 'border border-indigo-400 text-indigo-600'
+                  : 'text-gray-800 hover:bg-gray-100'
+              } disabled:text-gray-300 disabled:hover:bg-transparent`}
+            >
+              {c.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {mode === 'BS' && isProjectedYear(view.y) && (
+        <p className="mt-2 text-[11px] text-amber-600">
+          Projected calendar data for {view.y} BS; days may differ by one from the official calendar.
+        </p>
+      )}
+
+      <div className="flex justify-between mt-2 pt-2 border-t border-gray-100 text-xs">{footer}</div>
+    </div>
+  );
+}
+
+const footerButton = 'text-indigo-600 hover:underline disabled:text-gray-300';
+
 interface Props {
   value: string;
   onChange: (iso: string) => void;
@@ -126,35 +273,9 @@ export default function DatePicker({
   className = '',
   placeholder = 'Select date',
 }: Props) {
-  const [open, setOpen] = useState(false);
+  const { open, setOpen, ref } = usePopup();
   const [mode, setMode] = useCalendarMode();
   const [view, setView] = useState<{ y: number; m: number }>({ y: 0, m: 0 });
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
-
-  // The month the calendar opens on: the selected date, else today.
-  const anchorView = (m: Mode, iso: string) => {
-    const base = iso || toIso(new Date());
-    if (m === 'AD') {
-      const d = fromIso(base);
-      return { y: d.getFullYear(), m: d.getMonth() };
-    }
-    const bs = isoToBs(base) || isoToBs(toIso(new Date()))!;
-    return { y: bs.year, m: bs.month };
-  };
 
   const openPicker = () => {
     if (disabled) return;
@@ -168,39 +289,24 @@ export default function DatePicker({
     setView(anchorView(next, value));
   };
 
-  const minYear = mode === 'AD' ? AD_MIN_YEAR : BS_FIRST_YEAR;
-  const maxYear = mode === 'AD' ? AD_MAX_YEAR : BS_LAST_YEAR;
-
-  const shift = (delta: number) => {
-    const total = view.y * 12 + view.m + delta;
-    const y = Math.floor(total / 12);
-    if (y < minYear || y > maxYear) return;
-    setView({ y, m: total - y * 12 });
+  const pick = (iso: string) => {
+    onChange(iso);
+    setOpen(false);
   };
 
-  const display = () => {
-    if (!value) return '';
-    if (mode === 'AD') return value;
-    const bs = isoToBs(value);
-    return bs ? `${bs.year}-${pad(bs.month + 1)}-${pad(bs.day)}` : value;
-  };
-
-  const { lead, cells } = open ? buildMonth(mode, view.y, view.m) : { lead: 0, cells: [] as Cell[] };
   const today = toIso(new Date());
-  const monthNames = mode === 'AD' ? AD_MONTHS : BS_MONTH_NAMES;
-  const years = Array.from({ length: maxYear - minYear + 1 }, (_, i) => minYear + i);
   const blocked = (iso: string) => (!!min && iso < min) || (!!max && iso > max);
-  const selectClass = 'bg-transparent text-sm font-semibold text-gray-900 hover:bg-gray-100 rounded px-1 py-0.5 cursor-pointer outline-none';
 
   return (
     <div className="relative" ref={ref}>
       <button
         type="button"
+        data-date-field
         onClick={openPicker}
         disabled={disabled}
         className={`flex items-center justify-between gap-2 text-left ${className}`}
       >
-        <span className={value ? '' : 'text-gray-400'}>{display() || placeholder}</span>
+        <span className={value ? '' : 'text-gray-400'}>{showDate(mode, value) || placeholder}</span>
         <span className="flex items-center gap-2" aria-hidden="true">
           <CalendarFlag mode={mode} className="h-4" />
           <span>📅</span>
@@ -221,89 +327,125 @@ export default function DatePicker({
       )}
 
       {open && (
-        <div className="absolute left-0 top-full mt-1 z-[60] w-72 bg-white border border-gray-200 rounded-lg shadow-xl p-3 text-gray-900">
-          <div className="flex items-center justify-between mb-2">
-            <button
-              type="button"
-              onClick={toggleMode}
-              className="px-3 py-0.5 rounded bg-gray-100 text-xs font-bold text-indigo-600 hover:bg-gray-200"
-              title={mode === 'AD' ? 'Switch to Nepali calendar (BS)' : 'Switch to English calendar (AD)'}
-            >
-              {mode === 'AD' ? 'NE' : 'EN'}
-            </button>
-            <span className="flex items-center gap-1.5 text-[11px] text-gray-500">
-              <CalendarFlag mode={mode} className="h-3.5" />
-              {mode === 'AD' ? 'English calendar (AD)' : 'Nepali calendar (BS)'}
-            </span>
-          </div>
+        <CalendarPopup
+          mode={mode}
+          onToggleMode={toggleMode}
+          view={view}
+          setView={setView}
+          isSelected={(iso) => iso === value}
+          blocked={blocked}
+          onPick={pick}
+          footer={
+            <>
+              <button type="button" onClick={() => pick('')} className={footerButton}>
+                Clear
+              </button>
+              <button type="button" disabled={blocked(today)} onClick={() => pick(today)} className={footerButton}>
+                Today
+              </button>
+            </>
+          }
+        />
+      )}
+    </div>
+  );
+}
 
-          <div className="flex items-center justify-between mb-2">
-            <button type="button" onClick={() => shift(-1)} className="w-7 h-7 rounded hover:bg-gray-100">‹</button>
-            <div className="flex items-center gap-1">
-              <select value={view.m} onChange={(e) => setView({ ...view, m: Number(e.target.value) })} className={selectClass}>
-                {monthNames.map((n, i) => (
-                  <option key={n} value={i}>{n}</option>
-                ))}
-              </select>
-              <select value={view.y} onChange={(e) => setView({ ...view, y: Number(e.target.value) })} className={selectClass}>
-                {years.map((y) => (
-                  <option key={y} value={y}>{y}</option>
-                ))}
-              </select>
-            </div>
-            <button type="button" onClick={() => shift(1)} className="w-7 h-7 rounded hover:bg-gray-100">›</button>
-          </div>
+export interface DateRange {
+  from: string;
+  to: string;
+}
 
-          <div className="grid grid-cols-7 text-center text-xs text-gray-500 mb-1">
-            {WEEKDAYS.map((w) => <span key={w} className="py-1">{w}</span>)}
-          </div>
-          <div className="grid grid-cols-7 gap-y-1 text-center text-sm">
-            {Array.from({ length: lead }, (_, i) => <span key={`b${i}`} />)}
-            {cells.map((c) => {
-              const selected = c.iso === value;
-              return (
-                <button
-                  type="button"
-                  key={c.iso}
-                  disabled={blocked(c.iso)}
-                  onClick={() => {
-                    onChange(c.iso);
-                    setOpen(false);
-                  }}
-                  className={`mx-auto w-8 h-8 rounded-full ${
-                    selected
-                      ? 'bg-indigo-600 text-white'
-                      : c.iso === today
-                      ? 'border border-indigo-400 text-indigo-600'
-                      : 'text-gray-800 hover:bg-gray-100'
-                  } disabled:text-gray-300 disabled:hover:bg-transparent`}
-                >
-                  {c.label}
-                </button>
-              );
-            })}
-          </div>
+interface RangeProps {
+  value: DateRange;
+  onChange: (range: DateRange) => void;
+  disabled?: boolean;
+  min?: string;
+  max?: string;
+  className?: string;
+  placeholder?: string;
+}
 
-          {mode === 'BS' && isProjectedYear(view.y) && (
-            <p className="mt-2 text-[11px] text-amber-600">
-              Projected calendar data for {view.y} BS; days may differ by one from the official calendar.
-            </p>
-          )}
+/**
+ * One field for a start and end date. The first click sets the start, the second the end;
+ * clicking an earlier date second swaps them. Values are AD ISO strings, '' when not set.
+ */
+export function DateRangePicker({
+  value,
+  onChange,
+  disabled,
+  min,
+  max,
+  className = '',
+  placeholder = 'Select date range',
+}: RangeProps) {
+  const { open, setOpen, ref } = usePopup();
+  const [mode, setMode] = useCalendarMode();
+  const [view, setView] = useState<{ y: number; m: number }>({ y: 0, m: 0 });
+  const { from, to } = value;
+  const awaitingEnd = !!from && !to;
 
-          <div className="flex justify-between mt-2 pt-2 border-t border-gray-100 text-xs">
-            <button type="button" onClick={() => { onChange(''); setOpen(false); }} className="text-indigo-600 hover:underline">
-              Clear
-            </button>
-            <button
-              type="button"
-              disabled={blocked(today)}
-              onClick={() => { onChange(today); setOpen(false); }}
-              className="text-indigo-600 hover:underline disabled:text-gray-300"
-            >
-              Today
-            </button>
-          </div>
-        </div>
+  const openPicker = () => {
+    if (disabled) return;
+    setView(anchorView(mode, from));
+    setOpen(true);
+  };
+
+  const toggleMode = () => {
+    const next: Mode = mode === 'AD' ? 'BS' : 'AD';
+    setMode(next);
+    setView(anchorView(next, from));
+  };
+
+  const pick = (iso: string) => {
+    if (!awaitingEnd) {
+      onChange({ from: iso, to: '' });
+      return;
+    }
+    onChange(iso < from ? { from: iso, to: from } : { from, to: iso });
+    setOpen(false);
+  };
+
+  const label = from || to ? `${showDate(mode, from) || '…'} → ${showDate(mode, to) || '…'}` : '';
+
+  return (
+    <div className="relative" ref={ref}>
+      <button
+        type="button"
+        data-date-field
+        onClick={openPicker}
+        disabled={disabled}
+        className={`flex items-center justify-between gap-2 text-left ${className}`}
+      >
+        <span className={label ? '' : 'text-gray-400'}>{label || placeholder}</span>
+        <span className="flex items-center gap-2" aria-hidden="true">
+          <CalendarFlag mode={mode} className="h-4" />
+          <span>📅</span>
+        </span>
+      </button>
+
+      {open && (
+        <CalendarPopup
+          mode={mode}
+          onToggleMode={toggleMode}
+          view={view}
+          setView={setView}
+          isSelected={(iso) => iso === from || iso === to}
+          isBetween={(iso) => !!from && !!to && iso > from && iso < to}
+          blocked={(iso) => (!!min && iso < min) || (!!max && iso > max)}
+          onPick={pick}
+          footer={
+            <>
+              <button type="button" onClick={() => onChange({ from: '', to: '' })} className={footerButton}>
+                Clear
+              </button>
+              <span className="text-gray-500">{awaitingEnd ? 'Now pick the end date' : 'Pick the start date'}</span>
+              <button type="button" onClick={() => setOpen(false)} className={footerButton}>
+                Done
+              </button>
+            </>
+          }
+        />
       )}
     </div>
   );

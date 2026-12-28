@@ -1,11 +1,14 @@
-import { Injectable, NotFoundException, ConflictException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '@/common/database/prisma.service';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
 import { visibleOwnerIds } from '@/common/company-scope';
+import { requestContext, runUnscoped } from '@/common/request-context';
+import { hashPassword } from '@/common/auth/password';
+import { ADMIN_ROLE, DEFAULT_ROLES } from '@/common/auth/permissions';
 import { randomBytes, randomUUID } from 'crypto';
 import { CreateQuickEmployeeDto } from './dto/create-quick-employee.dto';
-import { mkdir, writeFile } from 'fs/promises';
+import { readFile, mkdir, writeFile } from 'fs/promises';
 import { join } from 'path';
 
 @Injectable()
@@ -52,7 +55,7 @@ export class EmployeeService {
 
   /**
    * One-page quick employee. Creates the employee record and, when access is "allow",
-   * a login with a generated password (returned once, stored only as the login encoding).
+   * a login with a generated password (returned once, stored only as a bcrypt hash).
    */
   async quickCreate(dto: CreateQuickEmployeeDto) {
     const company = await this.prisma.company.findUnique({ where: { id: dto.company_id } });
@@ -78,8 +81,20 @@ export class EmployeeService {
     if (!email) throw new BadRequestException('Enter a work email or a home email');
     const loginRequested = dto.access === 'allow';
 
+    const roleName = dto.system_role && DEFAULT_ROLES[dto.system_role] ? dto.system_role : 'Employee';
+    if (loginRequested) {
+      const actor = requestContext.getStore()?.user;
+      const isAdmin = actor?.roles.includes(ADMIN_ROLE);
+      if (!isAdmin && !actor?.permissions.includes('USER:CREATE')) {
+        throw new ForbiddenException('You do not have permission to create logins');
+      }
+      if (!isAdmin && roleName === ADMIN_ROLE) {
+        throw new ForbiddenException('Only an administrator can create another administrator');
+      }
+    }
+
     const [existingEmployee, existingUser] = await Promise.all([
-      this.prisma.employee.findUnique({ where: { email } }),
+      runUnscoped(() => this.prisma.employee.findUnique({ where: { email } })),
       loginRequested
         ? this.prisma.user.findFirst({ where: { OR: [{ email }, { username: email }] } })
         : Promise.resolve(null),
@@ -92,8 +107,14 @@ export class EmployeeService {
     const first_name = dto.first_name.trim();
     const last_name = dto.last_name.trim();
 
-    // Fields without a column go into `details`.
+    const extra = Object.entries(dto.extra || {});
+    if (extra.length > 60 || extra.some(([, value]) => typeof value !== 'string' || value.length > 500)) {
+      throw new BadRequestException('Additional fields must be text of at most 500 characters');
+    }
+
+    // Fields without a column go into `details`. The built-in keys below win over `extra`.
     const details = {
+      ...Object.fromEntries(extra),
       quick_add: true,
       access: dto.access,
       system_role: dto.system_role || (loginRequested ? 'Employee' : null),
@@ -108,6 +129,8 @@ export class EmployeeService {
       division_id: dto.division_id || null,
       hire_packet: dto.hire_packet === 'yes',
     };
+
+    const passwordHash = loginRequested ? await hashPassword(password!) : null;
 
     const employee = await this.prisma.$transaction(async (tx) => {
       const row = await tx.employee.create({
@@ -146,7 +169,8 @@ export class EmployeeService {
           data: {
             username: email,
             email,
-            password_hash: Buffer.from(password!).toString('base64'),
+            password_hash: passwordHash!,
+            roles: { connect: { name: roleName } },
             first_name,
             last_name,
             employee_id: row.id,
@@ -166,10 +190,13 @@ export class EmployeeService {
 
   /** Next free EMP-0001 style code. */
   async generateEmployeeId(): Promise<string> {
-    const rows = await this.prisma.employee.findMany({
-      where: { employee_id: { startsWith: 'EMP-' } },
-      select: { employee_id: true },
-    });
+    // Codes are unique across companies, so look at all of them.
+    const rows = await runUnscoped(() =>
+      this.prisma.employee.findMany({
+        where: { employee_id: { startsWith: 'EMP-' } },
+        select: { employee_id: true },
+      }),
+    );
     const max = rows.reduce((m, r) => Math.max(m, Number(r.employee_id.slice(4)) || 0), 0);
     return `EMP-${String(max + 1).padStart(4, '0')}`;
   }
@@ -202,6 +229,17 @@ export class EmployeeService {
     return { id: doc.id, title: doc.title, file_name: doc.file_name };
   }
 
+  /** The stored file of one of this employee's documents. */
+  async documentFile(employeeId: string, documentId: string) {
+    const employee = await this.prisma.employee.findUnique({ where: { id: employeeId } });
+    if (!employee) throw new NotFoundException('Employee not found');
+    const doc = await this.prisma.document.findFirst({ where: { id: documentId, employee_id: employee.id } });
+    if (!doc) throw new NotFoundException('Document not found');
+    const data = await readFile(join(process.cwd(), doc.file_url)).catch(() => null);
+    if (!data) throw new NotFoundException('The file is no longer on the server');
+    return { data, name: doc.file_name, type: doc.mime_type };
+  }
+
   /** Converts DTO values to what Prisma stores (dates, JSON details). */
   private toData(dto: Partial<CreateEmployeeDto>) {
     const { employee_id, details, date_of_birth, joined_date, ...rest } = dto;
@@ -227,7 +265,7 @@ export class EmployeeService {
     return await this.prisma.employee.findMany({
       where,
       include: {
-        department: true,
+        department: { include: { division: true } },
         company: true,
         reporting_manager: {
           select: {
@@ -282,7 +320,8 @@ export class EmployeeService {
       throw new NotFoundException('Employee not found');
     }
 
-    return employee;
+    // file_size is a BigInt, which JSON cannot carry.
+    return { ...employee, documents: employee.documents.map((d) => ({ ...d, file_size: Number(d.file_size) })) };
   }
 
   async findByEmail(email: string) {
@@ -291,7 +330,9 @@ export class EmployeeService {
       include: {
         department: true,
         company: true,
-        reporting_manager: true,
+        reporting_manager: {
+          select: { id: true, first_name: true, last_name: true, job_title: true },
+        },
       },
     });
   }
@@ -346,9 +387,14 @@ export class EmployeeService {
       });
 
       // An employee who is no longer active cannot log in. Leave or on-leave keeps the login.
-      if (updateEmployeeDto.employment_status) {
-        const loginAllowed = !['INACTIVE', 'RESIGNED', 'TERMINATED'].includes(updateEmployeeDto.employment_status);
-        await this.prisma.user.updateMany({ where: { employee_id: id }, data: { is_active: loginAllowed } });
+      // Only a real change of status touches the login, so saving the form does not
+      // undo a login that was deactivated on the Users screen.
+      const status = updateEmployeeDto.employment_status;
+      if (status) {
+        const left = (s: string) => ['INACTIVE', 'RESIGNED', 'TERMINATED'].includes(s);
+        if (left(status) !== left(employee.employment_status)) {
+          await this.prisma.user.updateMany({ where: { employee_id: id }, data: { is_active: !left(status) } });
+        }
       }
       return updated;
     } catch (error) {
@@ -379,9 +425,12 @@ export class EmployeeService {
       );
     }
 
-    return await this.prisma.employee.delete({
-      where: { id },
-    });
+    // The login is not removed with the employee, so it is switched off in the same step.
+    const [, deleted] = await this.prisma.$transaction([
+      this.prisma.user.updateMany({ where: { employee_id: id }, data: { is_active: false } }),
+      this.prisma.employee.delete({ where: { id } }),
+    ]);
+    return deleted;
   }
 
   async getEmployeesByManager(managerId: string) {

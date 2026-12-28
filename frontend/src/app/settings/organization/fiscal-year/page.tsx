@@ -9,6 +9,7 @@ import { ORG_PREFIX, useSelectedCompanyId } from '@/lib/companyScope';
 import { ToastContainer, useToast } from '@/components/Toast';
 import DatePicker from '@/components/DatePicker';
 import { ConfirmDialog, useConfirmDialog } from '@/components/ConfirmDialog';
+import { ActionIcon } from '@/components/ActionButtons';
 
 interface MonthRow {
   month_no: number;
@@ -366,11 +367,11 @@ export default function FiscalYearPage() {
                     </button>
                     {menuId === fy.id && (
                       <div className="absolute right-6 top-10 z-10 w-28 bg-white border border-gray-200 rounded-lg shadow-lg py-1 text-left">
-                        <button onClick={() => openEdit(fy)} className="w-full px-3 py-2 text-left hover:bg-gray-50">
-                          ✎ Edit
+                        <button onClick={() => openEdit(fy)} className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-gray-50">
+                          <ActionIcon kind="edit" /> Edit
                         </button>
-                        <button onClick={() => handleDelete(fy)} className="w-full px-3 py-2 text-left text-red-600 hover:bg-red-50">
-                          🗑 Delete
+                        <button onClick={() => handleDelete(fy)} className="flex w-full items-center gap-2 px-3 py-2 text-left text-red-600 hover:bg-red-50">
+                          <ActionIcon kind="delete" /> Delete
                         </button>
                       </div>
                     )}

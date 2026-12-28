@@ -1,4 +1,4 @@
-import { IsDateString, IsEmail, IsIn, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsDateString, IsEmail, IsIn, IsNotEmpty, IsObject, IsOptional, IsString, MaxLength } from 'class-validator';
 
 /** One-page form for a quick employee. Every field maps to an employee column or to `details`. */
 export class CreateQuickEmployeeDto {
@@ -39,6 +39,9 @@ export class CreateQuickEmployeeDto {
   @IsString() @IsNotEmpty({ message: 'Department is required' }) department_id: string;
   @IsOptional() @IsString() division_id?: string;
   @IsOptional() @IsString() @MaxLength(120) location?: string;
+
+  /** Fields added through "Customize Add Employee Form"; kept in `details`. */
+  @IsOptional() @IsObject() extra?: Record<string, unknown>;
 
   @IsOptional() @IsIn(['yes']) hire_packet?: string;
 

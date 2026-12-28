@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import DatePicker from '@/components/DatePicker';
+import SelectWithAdd from '@/components/SelectWithAdd';
 
 export const PROFILE_FIELDS = [
   'name', 'abbreviation', 'legal_name', 'email', 'phone', 'ownership', 'org_size', 'industry_type',
@@ -64,45 +65,6 @@ interface Props {
 
 export function CompanyProfileFields({ form, onChange, onError, showLegalName, infoExtra, ownershipOptions = [] }: Props) {
   const logoInputRef = useRef<HTMLInputElement>(null);
-  const [customOwnerships, setCustomOwnerships] = useState<string[]>([]);
-  const [addingOwnership, setAddingOwnership] = useState(false);
-  const [newOwnership, setNewOwnership] = useState('');
-
-  useEffect(() => {
-    try {
-      const stored = JSON.parse(localStorage.getItem(CUSTOM_OWNERSHIPS_KEY) || '[]');
-      if (Array.isArray(stored)) setCustomOwnerships(stored.filter((v) => typeof v === 'string'));
-    } catch {
-      setCustomOwnerships([]);
-    }
-  }, []);
-
-  const allOwnerships = Array.from(
-    new Map(
-      [...DEFAULT_OWNERSHIPS, ...ownershipOptions, ...customOwnerships, form.ownership]
-        .map((v) => v.trim())
-        .filter(Boolean)
-        .map((v) => [v.toLowerCase(), v] as [string, string])
-    ).values()
-  );
-
-  const addOwnership = () => {
-    const value = newOwnership.trim();
-    if (!value) return;
-
-    const existing = allOwnerships.find((o) => o.toLowerCase() === value.toLowerCase());
-    if (existing) {
-      onChange({ ownership: existing });
-    } else {
-      const next = [...customOwnerships, value];
-      setCustomOwnerships(next);
-      localStorage.setItem(CUSTOM_OWNERSHIPS_KEY, JSON.stringify(next));
-      onChange({ ownership: value });
-    }
-    setNewOwnership('');
-    setAddingOwnership(false);
-  };
-
   const set = (field: keyof ProfileForm) => (
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>
   ) => onChange({ [field]: e.target.value });
@@ -201,60 +163,15 @@ export function CompanyProfileFields({ form, onChange, onError, showLegalName, i
           </div>
           <div>
             <label className={labelClass}>Ownership</label>
-            <div className="flex gap-2">
-              <select value={form.ownership} onChange={set('ownership')} className={inputClass}>
-                <option value="">Select ownership type</option>
-                {allOwnerships.map((o) => (
-                  <option key={o} value={o}>
-                    {o}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                onClick={() => setAddingOwnership(!addingOwnership)}
-                className="shrink-0 w-11 rounded-lg bg-indigo-600 text-white text-xl font-semibold hover:bg-indigo-700 transition"
-                title="Add new ownership type"
-                aria-label="Add new ownership type"
-              >
-                +
-              </button>
-            </div>
-            {addingOwnership && (
-              <div className="mt-2 flex gap-2">
-                <input
-                  type="text"
-                  value={newOwnership}
-                  onChange={(e) => setNewOwnership(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      addOwnership();
-                    }
-                  }}
-                  placeholder="New ownership type"
-                  className={inputClass}
-                  autoFocus
-                />
-                <button
-                  type="button"
-                  onClick={addOwnership}
-                  className="shrink-0 px-4 rounded-lg bg-green-600 text-white font-semibold hover:bg-green-700 transition"
-                >
-                  Add
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAddingOwnership(false);
-                    setNewOwnership('');
-                  }}
-                  className="shrink-0 px-4 rounded-lg bg-gray-200 text-gray-700 font-semibold hover:bg-gray-300 transition"
-                >
-                  Cancel
-                </button>
-              </div>
-            )}
+            <SelectWithAdd
+              storageKey={CUSTOM_OWNERSHIPS_KEY}
+              defaults={[...DEFAULT_OWNERSHIPS, ...ownershipOptions]}
+              value={form.ownership}
+              onChange={(ownership) => onChange({ ownership })}
+              placeholder="Select ownership type"
+              noun="ownership type"
+              inputClass={inputClass}
+            />
           </div>
           <div>
             <label className={labelClass}>Organization Size</label>

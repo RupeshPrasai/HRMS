@@ -11,6 +11,7 @@ import { ConfirmDialog, useConfirmDialog } from '@/components/ConfirmDialog';
 import { LoadingSpinner, InlineLoadingSpinner } from '@/components/LoadingSpinner';
 import DatePicker from '@/components/DatePicker';
 import SelectWithAdd from '@/components/SelectWithAdd';
+import ActionButtons from '@/components/ActionButtons';
 
 interface JobFamily {
   id: string;
@@ -460,12 +461,7 @@ export default function JobFamiliesPage() {
                     </span>
                   </td>
                   <td className="px-6 py-3 text-right flex items-center justify-end gap-2">
-                    <button onClick={() => openEdit(jf)} className="p-2 text-amber-600 hover:bg-amber-50 rounded-lg transition" title="Edit">
-                      ✎
-                    </button>
-                    <button onClick={() => handleDelete(jf)} className="p-2 text-gray-600 hover:bg-red-50 hover:text-red-600 rounded-lg transition" title="Delete">
-                      🗑
-                    </button>
+                    <ActionButtons onEdit={() => openEdit(jf)} onDelete={() => handleDelete(jf)} />
                   </td>
                 </tr>
               ))

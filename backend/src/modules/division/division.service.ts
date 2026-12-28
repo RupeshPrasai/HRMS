@@ -1,3 +1,4 @@
+import { runUnscoped } from '@/common/request-context';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '@/common/database/prisma.service';
 import { CreateDivisionDto, UpdateDivisionDto } from './dto';
@@ -196,8 +197,8 @@ export class DivisionService {
   async remove(organizationId: string, id: string) {
     await this.findOwned(organizationId, id);
     const [children, departments] = await Promise.all([
-      this.prisma.division.count({ where: { parent_id: id } }),
-      this.prisma.department.count({ where: { division_id: id } }),
+      runUnscoped(() => this.prisma.division.count({ where: { parent_id: id } })),
+      runUnscoped(() => this.prisma.department.count({ where: { division_id: id } })),
     ]);
     if (children || departments) {
       throw new BadRequestException(

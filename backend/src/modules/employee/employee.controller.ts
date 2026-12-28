@@ -1,5 +1,10 @@
+import { ApiBearerAuth } from '@nestjs/swagger';
+import { Access, CurrentUser } from '@/common/auth/decorators';
+import type { AuthUser } from '@/common/auth/auth-user';
+import { ADMIN_ROLE } from '@/common/auth/permissions';
 import {
   Controller,
+  ForbiddenException,
   Get,
   Post,
   Body,
@@ -11,6 +16,7 @@ import {
   Query,
   UploadedFile,
   UseInterceptors,
+  StreamableFile,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags, ApiResponse } from '@nestjs/swagger';
@@ -19,7 +25,14 @@ import { CreateQuickEmployeeDto } from './dto/create-quick-employee.dto';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
 
+/** Changing or deleting an employee is for the superuser only, whatever module permissions a role has. */
+function superuserOnly(user: AuthUser) {
+  if (!user.roles.includes(ADMIN_ROLE)) throw new ForbiddenException('Only the superuser can edit or delete employees');
+}
+
 @ApiTags('Employees')
+@ApiBearerAuth()
+@Access('EMPLOYEE')
 @Controller('employees')
 export class EmployeeController {
   constructor(private readonly employeeService: EmployeeService) {}
@@ -61,6 +74,12 @@ export class EmployeeController {
     return this.employeeService.addDocument(id, type, file);
   }
 
+  @Get(':id/documents/:documentId/file')
+  async downloadDocument(@Param('id') id: string, @Param('documentId') documentId: string) {
+    const file = await this.employeeService.documentFile(id, documentId);
+    return new StreamableFile(file.data, { type: file.type, disposition: `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}` });
+  }
+
   @Get(':id')
   @ApiResponse({
     status: 200,
@@ -87,7 +106,9 @@ export class EmployeeController {
   update(
     @Param('id') id: string,
     @Body() updateEmployeeDto: UpdateEmployeeDto,
+    @CurrentUser() user: AuthUser,
   ) {
+    superuserOnly(user);
     return this.employeeService.update(id, updateEmployeeDto);
   }
 
@@ -97,7 +118,9 @@ export class EmployeeController {
     status: 204,
     description: 'Employee deleted successfully',
   })
-  remove(@Param('id') id: string) {
+  remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    superuserOnly(user);
+    if (user.employee_id === id) throw new ForbiddenException('You cannot delete your own employee record');
     return this.employeeService.remove(id);
   }
 

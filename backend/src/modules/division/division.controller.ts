@@ -1,9 +1,13 @@
+import { ApiBearerAuth } from '@nestjs/swagger';
+import { Access } from '@/common/auth/decorators';
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { DivisionService } from './division.service';
 import { CreateDivisionDto, UpdateDivisionDto } from './dto';
 
 @ApiTags('Divisions')
+@ApiBearerAuth()
+@Access('ORGANIZATION')
 @Controller('organizations/:organizationId/divisions')
 export class DivisionController {
   constructor(private readonly service: DivisionService) {}

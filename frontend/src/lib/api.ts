@@ -1,4 +1,5 @@
 import axios, { AxiosInstance, AxiosRequestConfig } from 'axios';
+import { clearSession, getAccessToken, getRefreshToken, saveSession } from './session';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
@@ -15,44 +16,56 @@ class ApiClient {
 
     // Add request interceptor to include token
     this.client.interceptors.request.use((config) => {
-      const token = this.getToken();
+      const token = getAccessToken();
       if (token) {
         config.headers.Authorization = `Bearer ${token}`;
       }
       return config;
     });
 
-    // Add response interceptor for error handling
+    // An expired access token is renewed once, then the request is repeated.
     this.client.interceptors.response.use(
       (response) => response,
-      (error) => {
-        if (error.response?.status === 401) {
-          // Clear token and redirect to login
-          this.removeToken();
-          window.location.href = '/auth/login';
+      async (error) => {
+        const config = error.config as (AxiosRequestConfig & { retried?: boolean }) | undefined;
+        const signingIn = /\/auth\/(login|register|refresh|forgot-password|reset-password)/.test(config?.url ?? '');
+        if (error.response?.status !== 401 || !config || signingIn) return Promise.reject(error);
+
+        const sent = String(config.headers?.Authorization ?? '').replace('Bearer ', '');
+        if (!config.retried && (await this.renew(sent))) {
+          config.retried = true;
+          return this.client.request(config);
         }
+        clearSession();
+        if (!window.location.pathname.startsWith('/auth/')) window.location.href = '/auth/login';
         return Promise.reject(error);
       }
     );
   }
 
-  private getToken(): string | null {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('token');
-    }
-    return null;
-  }
+  private renewing: Promise<boolean> | null = null;
 
-  private removeToken(): void {
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('token');
-    }
-  }
-
-  setToken(token: string): void {
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('token', token);
-    }
+  /** One refresh at a time, also across tabs, because each refresh token works once. */
+  private renew(failedToken: string): Promise<boolean> {
+    const exchange = async () => {
+      const current = getAccessToken();
+      if (current && current !== failedToken) return true; // another tab already did it
+      const refreshToken = getRefreshToken();
+      if (!refreshToken) return false;
+      try {
+        const { data } = await axios.post(`${API_URL}/auth/refresh`, { refreshToken });
+        saveSession(data);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const locked = async (): Promise<boolean> =>
+      navigator.locks ? await navigator.locks.request('hrms-refresh', exchange) : await exchange();
+    this.renewing ??= locked().finally(() => {
+      this.renewing = null;
+    });
+    return this.renewing;
   }
 
   // Authentication endpoints
@@ -66,6 +79,43 @@ class ApiClient {
 
   async getCurrentUser() {
     return this.client.get('/auth/me');
+  }
+
+  async logout() {
+    return this.client.post('/auth/logout');
+  }
+
+  async forgotPassword(email: string) {
+    return this.client.post('/auth/forgot-password', { email });
+  }
+
+  async resetPassword(token: string, password: string) {
+    return this.client.post('/auth/reset-password', { token, password });
+  }
+
+  // Users, roles and audit
+  async getUsers() {
+    return this.client.get('/users');
+  }
+
+  async createUser(data: any) {
+    return this.client.post('/users', data);
+  }
+
+  async updateUser(id: string, data: any) {
+    return this.client.patch(`/users/${id}`, data);
+  }
+
+  async getRoles() {
+    return this.client.get('/roles');
+  }
+
+  async setRolePermissions(id: string, permissions: string[]) {
+    return this.client.put(`/roles/${id}/permissions`, { permissions });
+  }
+
+  async getAuditLogs(params: Record<string, string | number>) {
+    return this.client.get('/audit-logs', { params });
   }
 
   // Organizations endpoints
@@ -321,6 +371,38 @@ class ApiClient {
     form.append('document_type', documentType);
     form.append('file', file);
     return this.client.post(`/employees/${id}/documents`, form, { headers: { 'Content-Type': 'multipart/form-data' } });
+  }
+
+  async downloadEmployeeDocument(id: string, documentId: string) {
+    return this.client.get(`/employees/${id}/documents/${documentId}/file`, { responseType: 'blob' });
+  }
+
+  async getAddEmployeeFormCatalog() {
+    return this.client.get('/add-employee-form/catalog');
+  }
+
+  async saveAddEmployeeFormSelection(keys: string[]) {
+    return this.client.put('/add-employee-form/selection', { keys });
+  }
+
+  async getEmployeeDrafts() {
+    return this.client.get('/employee-drafts');
+  }
+
+  async getEmployeeDraft(id: string) {
+    return this.client.get(`/employee-drafts/${id}`);
+  }
+
+  async createEmployeeDraft(data: any) {
+    return this.client.post('/employee-drafts', { data });
+  }
+
+  async updateEmployeeDraft(id: string, data: any) {
+    return this.client.put(`/employee-drafts/${id}`, { data });
+  }
+
+  async deleteEmployeeDraft(id: string) {
+    return this.client.delete(`/employee-drafts/${id}`);
   }
 
   async createQuickEmployee(data: any) {

@@ -11,6 +11,7 @@ import DatePicker from '@/components/DatePicker';
 import SelectWithAdd from '@/components/SelectWithAdd';
 import { ConfirmDialog, useConfirmDialog } from '@/components/ConfirmDialog';
 import { LoadingSpinner, InlineLoadingSpinner } from '@/components/LoadingSpinner';
+import ActionButtons from '@/components/ActionButtons';
 
 interface Level {
   level: number;
@@ -759,22 +760,7 @@ export default function SkillsPage() {
                     </span>
                   </td>
                   <td className="px-6 py-3 text-right flex items-center justify-end gap-2">
-                    <button
-                      onClick={() => openEdit(s)}
-                      className="p-2 text-amber-600 hover:bg-amber-50 rounded-lg transition"
-                      title="Edit skill"
-                      aria-label="Edit skill"
-                    >
-                      ✎
-                    </button>
-                    <button
-                      onClick={() => handleDelete(s)}
-                      className="p-2 text-gray-600 hover:bg-red-50 hover:text-red-600 rounded-lg transition"
-                      title="Delete skill"
-                      aria-label="Delete skill"
-                    >
-                      🗑
-                    </button>
+                    <ActionButtons onEdit={() => openEdit(s)} onDelete={() => handleDelete(s)} editTitle="Edit skill" deleteTitle="Delete skill" editLabel="Edit" deleteLabel="Delete" />
                   </td>
                 </tr>
               ))

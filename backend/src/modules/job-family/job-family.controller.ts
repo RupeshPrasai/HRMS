@@ -1,9 +1,13 @@
+import { ApiBearerAuth } from '@nestjs/swagger';
+import { Access } from '@/common/auth/decorators';
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { JobFamilyService } from './job-family.service';
 import { CreateJobFamilyDto, UpdateJobFamilyDto } from './dto/job-family.dto';
 
 @ApiTags('Job Families')
+@ApiBearerAuth()
+@Access('JOB')
 @Controller('organizations/:organizationId/job-families')
 export class JobFamilyController {
   constructor(private readonly service: JobFamilyService) {}

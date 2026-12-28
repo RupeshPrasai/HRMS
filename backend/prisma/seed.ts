@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client';
+import { hash } from 'bcryptjs';
 
 const prisma = new PrismaClient();
 
@@ -512,7 +513,7 @@ async function main() {
       data: {
         username: 'admin',
         email: 'admin@democorp.com',
-        password_hash: Buffer.from('password123').toString('base64'),
+        password_hash: await hash('password123', 12),
         first_name: 'Admin',
         last_name: 'User',
         is_active: true,

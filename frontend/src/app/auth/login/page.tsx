@@ -91,10 +91,13 @@ export default function LoginPage() {
 
           <div className="mt-6 text-center">
             <p className="text-gray-600 text-sm">
-              Don't have an account?{' '}
-              <Link href="/auth/register" className="text-indigo-600 font-semibold hover:text-indigo-700">
-                Register here
+              <Link href="/auth/forgot-password" className="text-indigo-600 font-semibold hover:text-indigo-700">
+                Forgot password?
               </Link>
+            </p>
+            <p className="text-gray-500 text-xs mt-2">
+              Accounts are created by your administrator.{' '}
+              <Link href="/auth/register" className="underline">First-time setup</Link>
             </p>
           </div>
 

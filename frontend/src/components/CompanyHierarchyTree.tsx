@@ -2,6 +2,8 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { ActionIcon } from '@/components/ActionButtons';
+import { useActionStyle } from '@/lib/actionStyle';
 
 interface Company {
   id: string;
@@ -31,6 +33,8 @@ function countDescendants(company: Company): number {
 
 function ChartNode({ company, depth, orgId, onDelete, onAddChild, onEdit }: NodeProps) {
   const [expanded, setExpanded] = useState(true);
+  const actionStyle = useActionStyle();
+  const iconStyle = actionStyle === 'text' || actionStyle === 'iconText' ? 'outline' : actionStyle;
   const children = company.child_companies || [];
   const hasChildren = children.length > 0;
 
@@ -66,7 +70,7 @@ function ChartNode({ company, depth, orgId, onDelete, onAddChild, onEdit }: Node
             className="w-6 h-6 flex items-center justify-center rounded bg-white/90 hover:bg-white text-xs shadow"
             title="Edit company"
           >
-            ✎
+            <ActionIcon kind="edit" variant={iconStyle} />
           </button>
           <button
             onClick={() => onAddChild(company.id)}
@@ -80,7 +84,7 @@ function ChartNode({ company, depth, orgId, onDelete, onAddChild, onEdit }: Node
             className="w-6 h-6 flex items-center justify-center rounded bg-white/90 hover:bg-white text-xs shadow"
             title="Delete company"
           >
-            🗑️
+            <ActionIcon kind="delete" variant={iconStyle} />
           </button>
         </div>
       </div>

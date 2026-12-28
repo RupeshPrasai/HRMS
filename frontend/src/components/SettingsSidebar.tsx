@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState, useEffect } from 'react';
+import { can, useAuthStore } from '@/stores/authStore';
+import { useMenuIcons } from '@/lib/menuIcons';
 
 interface SettingsMenuItem {
   label: string;
@@ -163,6 +165,11 @@ const allSettingsMenu: SettingsMenuItem[] = [
     ],
   },
   {
+    label: 'Access Level',
+    icon: '🔐',
+    href: '/settings/access-level',
+  },
+  {
     label: 'Time Off',
     icon: '🏖️',
     submenu: [
@@ -177,18 +184,31 @@ const allSettingsMenu: SettingsMenuItem[] = [
     icon: '🎨',
     submenu: [
       { label: 'Button & Header Color', href: '/settings/appearance' },
-      { label: 'Text Box Style', href: '/settings/appearance/text-box' },
+      { label: 'Form Field Style', href: '/settings/appearance/text-box' },
+      { label: 'Edit & Delete Buttons', href: '/settings/appearance/actions' },
+      { label: 'Employee Photo Style', href: '/settings/appearance/photo' },
+      { label: 'Icons', href: '/settings/appearance/icons' },
     ],
   },
 ];
 
 // Only these groups are shown for now. Other groups are kept in allSettingsMenu;
 // add their labels here to show them again.
-const VISIBLE_GROUPS = ['Organization', 'Appearance'];
+const VISIBLE_GROUPS = ['Organization', 'Access Level', 'Appearance'];
 const settingsMenu = allSettingsMenu.filter((item) => VISIBLE_GROUPS.includes(item.label));
 
 export default function SettingsSidebar() {
   const pathname = usePathname();
+  const menuIcon = useMenuIcons();
+  const user = useAuthStore((state) => state.user);
+  // Hiding links is convenience only; the API enforces access.
+  const adminLinks = [
+    ...(can(user, 'USER:READ') ? [{ label: 'Users & Roles', href: '/settings/users' }] : []),
+    ...(user?.roles?.includes('Admin') ? [{ label: 'Audit Log', href: '/settings/audit' }] : []),
+  ];
+  const menu: SettingsMenuItem[] = adminLinks.length
+    ? [...settingsMenu, { label: 'Administration', icon: '🛡️', submenu: adminLinks }]
+    : settingsMenu;
   const [expandedSection, setExpandedSection] = useState<{ [key: string]: boolean }>({});
 
   useEffect(() => {
@@ -198,11 +218,12 @@ export default function SettingsSidebar() {
         sections[item.label] = true;
       }
     });
+    if (['/settings/users', '/settings/audit'].includes(pathname)) sections.Administration = true;
     setExpandedSection(sections);
   }, [pathname]);
 
   return (
-    <aside className="w-72 bg-gradient-to-b from-slate-50 to-slate-100 text-slate-900 overflow-y-auto fixed h-full shadow-lg border-r border-slate-200">
+    <aside className="app-side-menu w-72 bg-gradient-to-b from-slate-50 to-slate-100 text-slate-900 overflow-y-auto fixed h-full shadow-lg border-r border-slate-200">
       <div className="px-6 py-6 border-b border-slate-200 bg-white">
         <h2 className="text-base font-semibold flex items-center gap-2 text-slate-900">
           <span className="text-lg">⚙️</span>Settings
@@ -210,7 +231,7 @@ export default function SettingsSidebar() {
       </div>
 
       <nav className="px-3 py-4 space-y-1">
-        {settingsMenu.map((item, index) => (
+        {menu.map((item, index) => (
           <div key={item.label}>
             {item.href && !item.submenu ? (
               <Link href={item.href}>
@@ -221,7 +242,7 @@ export default function SettingsSidebar() {
                       : 'text-slate-700 hover:text-slate-900 hover:bg-slate-200'
                   }`}
                 >
-                  <span className="text-base">{item.icon}</span>
+                  <span className="text-base empty:hidden">{menuIcon(item.label)}</span>
                   <span className="flex-1">{item.label}</span>
                 </div>
               </Link>
@@ -240,7 +261,7 @@ export default function SettingsSidebar() {
                       : 'text-slate-700 hover:text-slate-900 hover:bg-slate-150'
                   }`}
                 >
-                  <span className="text-base">{item.icon}</span>
+                  <span className="text-base empty:hidden">{menuIcon(item.label)}</span>
                   <span className="flex-1">{item.label}</span>
                   {item.submenu && (
                     <span className={`ml-auto text-xs transition transform ${expandedSection[item.label] ? 'rotate-180' : ''}`}>
@@ -260,6 +281,7 @@ export default function SettingsSidebar() {
                               : 'text-slate-600 hover:text-slate-800 hover:bg-slate-150'
                           }`}
                         >
+                          <span aria-hidden className="mr-2 empty:hidden">{menuIcon(sub.href)}</span>
                           {sub.label}
                         </div>
                       </Link>

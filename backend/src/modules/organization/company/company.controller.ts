@@ -1,3 +1,5 @@
+import { ApiBearerAuth } from '@nestjs/swagger';
+import { Access } from '@/common/auth/decorators';
 import {
   Controller,
   Get,
@@ -15,6 +17,8 @@ import { CreateCompanyDto } from './dto/create-company.dto';
 import { UpdateCompanyDto } from './dto/update-company.dto';
 
 @ApiTags('Companies')
+@ApiBearerAuth()
+@Access('ORGANIZATION')
 @Controller('organizations/:organizationId/companies')
 export class CompanyController {
   constructor(private readonly companyService: CompanyService) {}

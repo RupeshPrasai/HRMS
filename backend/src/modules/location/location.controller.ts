@@ -1,9 +1,13 @@
+import { ApiBearerAuth } from '@nestjs/swagger';
+import { Access } from '@/common/auth/decorators';
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { LocationService } from './location.service';
 import { CreateLocationDto, UpdateLocationDto } from './dto';
 
 @ApiTags('Locations')
+@ApiBearerAuth()
+@Access('ORGANIZATION')
 @Controller('organizations/:organizationId/locations')
 export class LocationController {
   constructor(private readonly service: LocationService) {}

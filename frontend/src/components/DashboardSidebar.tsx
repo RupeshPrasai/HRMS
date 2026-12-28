@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
+import { useChosenIcons } from '@/lib/stepIcons';
 
 const ICON_PATHS: Record<string, string> = {
   home: 'M3 10.5L12 3l9 7.5V21h-6v-6H9v6H3z',
@@ -26,6 +27,13 @@ function Icon({ name, className = 'w-5 h-5' }: { name: string; className?: strin
       <path d={ICON_PATHS[name]} />
     </svg>
   );
+}
+
+/** The chosen emoji for a menu entry, nothing for "None", otherwise the line drawing. */
+function MenuIcon({ label, name, className }: { label: string; name?: string; className?: string }) {
+  const chosen = useChosenIcons()(`main:${label}`);
+  if (chosen === undefined) return name ? <Icon name={name} className={className} /> : null;
+  return chosen ? <span aria-hidden className="leading-none">{chosen}</span> : null;
 }
 
 type NavItem =
@@ -69,7 +77,7 @@ export function DashboardSidebar() {
       : 'text-[rgb(var(--h-fg)/0.8)] hover:bg-[rgb(var(--h-fg)/0.1)] hover:text-[rgb(var(--h-fg))]';
 
   return (
-    <aside className="fixed left-0 top-0 h-screen w-[232px] bg-gradient-to-b from-[rgb(var(--h-from))] to-[rgb(var(--h-to))] text-[rgb(var(--h-fg))] flex flex-col z-40">
+    <aside className="app-sidebar fixed left-0 top-0 h-screen w-[232px] bg-gradient-to-b from-[rgb(var(--h-from))] to-[rgb(var(--h-to))] text-[rgb(var(--h-fg))] flex flex-col z-40">
       <div className="flex items-center gap-3 px-6 h-[72px] border-b border-[rgb(var(--h-fg)/0.12)]">
         <div className="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center">
           <Icon name="chart" className="w-5 h-5 text-white" />
@@ -90,7 +98,7 @@ export function DashboardSidebar() {
                   className="w-full flex items-center justify-between gap-3 h-11 px-4 rounded-xl text-[14px] font-medium transition text-[rgb(var(--h-fg)/0.8)] hover:bg-[rgb(var(--h-fg)/0.1)] hover:text-[rgb(var(--h-fg))]"
                 >
                   <span className="flex items-center gap-3">
-                    <Icon name={item.icon} className="w-[18px] h-[18px]" />
+                    <MenuIcon label={item.label} name={item.icon} className="w-[18px] h-[18px]" />
                     <span>{item.label}</span>
                   </span>
                   <Icon name={isExpanded ? 'chevronDown' : 'chevronRight'} className="w-4 h-4" />
@@ -100,6 +108,7 @@ export function DashboardSidebar() {
                     {item.submenu.map((sub) => (
                       <Link key={sub.label} href={sub.href}>
                         <div className={`flex items-center gap-3 h-10 px-4 rounded-xl text-[13px] transition ${tone(isActive(sub.href))}`}>
+                          <MenuIcon label={sub.label} />
                           <span>{sub.label}</span>
                         </div>
                       </Link>
@@ -115,7 +124,7 @@ export function DashboardSidebar() {
               <div
                 className={`flex items-center gap-3 h-11 px-4 rounded-xl text-[14px] font-medium transition ${tone(isActive(item.href))}`}
               >
-                <Icon name={item.icon} className="w-[18px] h-[18px]" />
+                <MenuIcon label={item.label} name={item.icon} className="w-[18px] h-[18px]" />
                 <span>{item.label}</span>
               </div>
             </Link>
@@ -128,7 +137,7 @@ export function DashboardSidebar() {
             className="w-full flex items-center justify-between h-11 px-4 rounded-xl text-[14px] font-medium transition text-[rgb(var(--h-fg)/0.8)] hover:bg-[rgb(var(--h-fg)/0.1)] hover:text-[rgb(var(--h-fg))]"
           >
             <span className="flex items-center gap-3">
-              <Icon name="settings" className="w-[18px] h-[18px]" />
+              <MenuIcon label="Administration" name="settings" className="w-[18px] h-[18px]" />
               Administration
             </span>
             <Icon name={(openMenu === 'Administration') ? 'chevronDown' : 'chevronRight'} className="w-4 h-4" />
@@ -137,7 +146,7 @@ export function DashboardSidebar() {
             <div className="mt-1 space-y-1 pl-6">
               <Link href="/admin/setup">
                 <div className={`flex items-center gap-3 h-10 px-4 rounded-xl text-[13px] transition ${tone(isActive('/admin/setup'))}`}>
-                  <Icon name="settings" className="w-4 h-4" />
+                  <MenuIcon label="Settings" name="settings" className="w-4 h-4" />
                   Settings
                 </div>
               </Link>

@@ -1,3 +1,4 @@
+import { runUnscoped } from '@/common/request-context';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '@/common/database/prisma.service';
 import { CreateLocationDto, UpdateLocationDto } from './dto';
@@ -158,8 +159,8 @@ export class LocationService {
 
     if (data.company_id !== existing.company_id) {
       const [branches, positions] = await Promise.all([
-        this.prisma.branch.count({ where: { location_id: id } }),
-        this.prisma.position.count({ where: { location_id: id } }),
+        runUnscoped(() => this.prisma.branch.count({ where: { location_id: id } })),
+        runUnscoped(() => this.prisma.position.count({ where: { location_id: id } })),
       ]);
       if (branches || positions) {
         throw new BadRequestException(
@@ -174,8 +175,8 @@ export class LocationService {
   async remove(organizationId: string, id: string) {
     await this.findOwned(organizationId, id);
     const [branches, positions] = await Promise.all([
-      this.prisma.branch.count({ where: { location_id: id } }),
-      this.prisma.position.count({ where: { location_id: id } }),
+      runUnscoped(() => this.prisma.branch.count({ where: { location_id: id } })),
+      runUnscoped(() => this.prisma.position.count({ where: { location_id: id } })),
     ]);
     if (branches || positions) {
       throw new BadRequestException(

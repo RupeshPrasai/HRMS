@@ -106,7 +106,7 @@ html[data-field-style='filled'] { --field-radius: 10px; --list-radius: 10px; --i
 html[data-field-style='underline'] { --field-radius: 0px; --list-radius: 8px; --item-radius: 4px; }
 
 html[data-field-style]:not([data-field-style='default'])
-  :where(input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='hidden']), select, textarea):not(.app-topbar *) {
+  :where(input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='hidden']), select, textarea, [data-date-field]):not(.app-topbar *) {
   border-radius: var(--field-radius);
 }
 
@@ -116,13 +116,13 @@ html[data-field-style='pill'] textarea {
 }
 
 html[data-field-style='filled']
-  :where(input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='hidden']), select, textarea):not(.app-topbar *) {
+  :where(input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='hidden']), select, textarea, [data-date-field]):not(.app-topbar *) {
   background-color: #eef1f6;
   border-color: transparent;
 }
 
 html[data-field-style='underline']
-  :where(input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='hidden']), select, textarea):not(.app-topbar *) {
+  :where(input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='hidden']), select, textarea, [data-date-field]):not(.app-topbar *) {
   background-color: transparent;
   border-width: 0 0 2px 0;
   box-shadow: none;
@@ -194,3 +194,58 @@ html[data-field-style='underline']
     color: #fff;
   }
 }
+
+/* Dark theme (the palette itself is in tailwind.dark.ts). */
+html.dark body { background-color: rgb(var(--bg-gray-50)); color: rgb(var(--tx-gray-900)); }
+html.dark ::-webkit-scrollbar-track { background: #0f1420; }
+html.dark ::-webkit-scrollbar-thumb { background: #3e4a62; }
+
+/* Colours written as hex values on the top bar and dashboard. */
+html.dark .text-\[\#111a3d\] { color: #e8ecf7; }
+html.dark .text-\[\#5b6485\],
+html.dark .text-\[\#8a92ad\] { color: #a2abc6; }
+html.dark .text-\[\#c4cad9\] { color: #4a5470; }
+html.dark .text-\[\#2f54e0\] { color: #8aa2f5; }
+html.dark .bg-\[\#f4f6fb\] { background-color: rgb(var(--bg-gray-50)); }
+html.dark .bg-\[\#f1f3f9\],
+html.dark .hover\:bg-\[\#f1f3f9\]:hover,
+html.dark .bg-\[\#e6e9f2\] { background-color: rgb(var(--bg-gray-100)); }
+html.dark .border-\[\#e6e9f2\],
+html.dark .border-\[\#eceff6\],
+html.dark .border-\[\#eef0f6\],
+html.dark .border-\[\#dde2ee\] { border-color: rgb(var(--bd-gray-200)); }
+html.dark .bg-\[\#e3f7ec\] { background-color: #143528; }
+html.dark .bg-\[\#fff6d6\] { background-color: #3a3015; }
+html.dark .bg-\[\#fde8e8\] { background-color: #3d1b22; }
+html.dark .from-\[\#eef2ff\] { --tw-gradient-from: #1b2340 var(--tw-gradient-from-position); }
+html.dark .to-\[\#e4ebff\] { --tw-gradient-to: #202a4d var(--tw-gradient-to-position); }
+
+/* Form Field Style choices that set their own light colours. */
+html.dark[data-field-style='filled']
+  :where(input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='hidden']), select, textarea, [data-date-field]):not(.app-topbar *) {
+  background-color: rgb(var(--bg-gray-100));
+}
+html.dark[data-field-style]:not([data-field-style='default']) select::picker(select) { background: rgb(var(--bg-white)); border-color: rgb(var(--bd-gray-200)); }
+html.dark[data-field-style]:not([data-field-style='default']) select option:not(:checked) { color: rgb(var(--tx-gray-900)); }
+
+/* Colour Light and Colour Dark: menus and buttons follow the button colour. */
+html[data-colour] { --menu: var(--c-800); --bar: var(--c-600); --btn: var(--c-600); --btn-hover: var(--c-700); }
+html[data-colour].dark { --menu: var(--c-900); --bar: var(--c-800); }
+
+html[data-colour] .app-topbar { background-color: rgb(var(--bar)); border-color: rgb(var(--bar)); }
+html[data-colour] .app-topbar .app-topbar-text { color: #fff; }
+html[data-colour] .app-topbar .app-topbar-icon:hover { background-color: rgb(255 255 255 / 0.15); }
+
+/* Set on the element itself, so these win over the Header Colour variables. */
+html[data-colour] .app-sidebar { --h-from: var(--menu); --h-to: var(--menu); --h-fg: 255 255 255; }
+html[data-colour] .app-sidebar .bg-indigo-600 { background-color: rgb(255 255 255 / 0.18); }
+html[data-colour] .header-banner { background-image: linear-gradient(to right, rgb(var(--menu)), rgb(var(--bar))); }
+
+html[data-colour] .app-side-menu { background-color: rgb(var(--menu)); background-image: none; }
+html[data-colour] .app-side-menu, html[data-colour] .app-side-menu * { color: #fff; border-color: rgb(255 255 255 / 0.2); }
+html[data-colour] .app-side-menu :is(.bg-gray-50, .bg-slate-200, .bg-green-50, .bg-blue-100) { background-color: rgb(255 255 255 / 0.16); }
+html[data-colour] .app-side-menu :is(.hover\:bg-gray-100, .hover\:bg-slate-200, .hover\:bg-slate-150):hover { background-color: rgb(255 255 255 / 0.1); }
+
+/* Buttons written in fixed green or teal. */
+html[data-colour] :is(.bg-green-600, .bg-green-700, .bg-green-800, .bg-teal-600, .bg-teal-700) { background-color: rgb(var(--btn)); }
+html[data-colour] :is(.hover\:bg-green-700, .hover\:bg-green-900, .hover\:bg-teal-700):hover { background-color: rgb(var(--btn-hover)); }

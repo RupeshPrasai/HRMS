@@ -1,4 +1,5 @@
 import type { Config } from 'tailwindcss';
+import { darkColors, darkPalette } from './tailwind.dark';
 
 const config: Config = {
   content: [
@@ -8,6 +9,7 @@ const config: Config = {
   ],
   theme: {
     extend: {
+      ...darkColors,
       colors: {
       indigo: {
         50: 'rgb(var(--c-50) / <alpha-value>)',
@@ -33,7 +35,7 @@ const config: Config = {
       },
     },
   },
-  plugins: [],
+  plugins: [darkPalette],
 };
 
 export default config;

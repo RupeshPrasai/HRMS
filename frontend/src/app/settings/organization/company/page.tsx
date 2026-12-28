@@ -16,6 +16,7 @@ import {
 } from '@/components/CompanyProfileFields';
 import { ALL_COMPANIES, ORG_PREFIX, subtreeOf, useSelectedCompanyId } from '@/lib/companyScope';
 import { CompanyFormPanel, CompanyRecord, groupCompanies } from '@/components/CompanyFormPanel';
+import ActionButtons from '@/components/ActionButtons';
 
 type Company = CompanyRecord;
 
@@ -137,9 +138,7 @@ function CompanyCard({
         >
           View Details →
         </Link>
-        <button onClick={() => onEdit(company)} className="text-blue-600 hover:text-blue-700">
-          ✎ Edit
-        </button>
+        <ActionButtons onEdit={() => onEdit(company)} />
         <button onClick={() => onAddChild(company)} className="text-green-600 hover:text-green-700">
           + Add Child
         </button>

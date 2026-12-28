@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuthStore } from '@/stores/authStore';
+import { applyMode, flipMode, useColorMode } from '@/lib/colorMode';
 import { apiClient } from '@/lib/api';
 import { SELECTED_COMPANY_KEY, ALL_COMPANIES, ORG_PREFIX, orgScopeId, setSelectedCompanyId } from '@/lib/companyScope';
 
@@ -14,6 +15,8 @@ const ICON_PATHS: Record<string, string> = {
   chevronDown: 'M6 9l6 6 6-6',
   chevronRight: 'M9 6l6 6-6 6',
   check: 'M5 13l4 4L19 7',
+  sun: 'M12 16a4 4 0 100-8 4 4 0 000 8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
+  moon: 'M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z',
 };
 
 function Icon({ name, className = 'w-5 h-5' }: { name: string; className?: string }) {
@@ -68,6 +71,12 @@ function buildRows(companies: CompanyItem[]): CompanyRow[] {
 
 export function TopBar() {
   const user = useAuthStore((state) => state.user);
+  const logout = useAuthStore((state) => state.logout);
+  const mode = useColorMode();
+  const signOut = async () => {
+    await logout();
+    window.location.href = '/auth/login';
+  };
   const [organizations, setOrganizations] = useState<OrgItem[]>([]);
   const [selectedId, setSelectedId] = useState<string>(ALL_COMPANIES);
   const [open, setOpen] = useState(false);
@@ -201,6 +210,15 @@ export function TopBar() {
         </div>
 
         <span className="h-6 w-px bg-[#e6e9f2]" />
+        <button
+          type="button"
+          onClick={() => applyMode(flipMode(mode))}
+          className="app-topbar-text app-topbar-icon p-2 rounded-lg hover:bg-[#f1f3f9]"
+          title={mode.endsWith('dark') ? 'Switch to light theme' : 'Switch to dark theme'}
+          aria-label={mode.endsWith('dark') ? 'Switch to light theme' : 'Switch to dark theme'}
+        >
+          <Icon name={mode.endsWith('dark') ? 'sun' : 'moon'} className="w-5 h-5" />
+        </button>
         <button className="app-topbar-text app-topbar-icon p-2 rounded-lg hover:bg-[#f1f3f9]" title="Help">
           <Icon name="help" className="w-5 h-5" />
         </button>
@@ -211,6 +229,13 @@ export function TopBar() {
         <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#2f54e0] to-[#7c4dff] text-white text-[14px] font-bold flex items-center justify-center">
           {user?.email?.charAt(0).toUpperCase() || 'A'}
         </div>
+        <button
+          onClick={signOut}
+          className="app-topbar-text px-3 h-9 rounded-lg text-[13px] font-semibold whitespace-nowrap hover:bg-[#f1f3f9]"
+          title={user ? `Signed in as ${user.username}` : undefined}
+        >
+          Sign out
+        </button>
       </div>
     </header>
   );

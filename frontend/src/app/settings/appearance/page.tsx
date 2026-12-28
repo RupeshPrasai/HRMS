@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { applyMode, useColorMode } from '@/lib/colorMode';
 import {
   THEMES,
   HEADER_THEMES,
@@ -31,6 +32,7 @@ export default function AppearancePage() {
   const [theme, setTheme] = useState(DEFAULT_THEME);
   const [header, setHeader] = useState(DEFAULT_HEADER);
   const [topbar, setTopbar] = useState(false);
+  const mode = useColorMode();
 
   useEffect(() => {
     setTheme(getStoredTheme());
@@ -70,6 +72,18 @@ export default function AppearancePage() {
       <p className="text-sm text-gray-600 mt-1 mb-6">
         Choose the colours used for buttons and headers across the application. They are saved on this browser.
       </p>
+
+      <h2 className="text-base font-semibold text-gray-900 mb-3">Theme</h2>
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-8">
+        {([['light', '☀️', 'Light'], ['dark', '🌙', 'Dark'], ['colour-light', '🌈', 'Colour Light'], ['colour-dark', '🌌', 'Colour Dark']] as const).map(([key, icon, label]) => (
+          <button key={key} onClick={() => applyMode(key)} aria-pressed={mode === key} className={card(mode === key)}>
+            <span className="block text-2xl">{icon}</span>
+            <span className="block mt-2 text-sm font-medium text-gray-800">{label}</span>
+            {mode === key && <span className="block text-xs text-indigo-700">Selected</span>}
+          </button>
+        ))}
+        <p className="col-span-full text-xs text-gray-500">The Colour themes also paint the menus and buttons in the button colour chosen below.</p>
+      </div>
 
       <h2 className="text-base font-semibold text-gray-900 mb-3">Button colour</h2>
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">

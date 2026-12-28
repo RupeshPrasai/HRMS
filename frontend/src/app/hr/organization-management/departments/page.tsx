@@ -7,6 +7,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { apiClient } from '@/lib/api';
 import Link from 'next/link';
 import DatePicker from '@/components/DatePicker';
+import ActionButtons from '@/components/ActionButtons';
 
 export default function DepartmentsPage() {
   const router = useRouter();
@@ -253,12 +254,7 @@ export default function DepartmentsPage() {
                       </span>
                     </td>
                     <td className="px-6 py-3 text-sm space-x-3">
-                      <button onClick={() => handleEdit(dept)} className="text-teal-600 hover:text-teal-700 font-semibold">
-                        Edit
-                      </button>
-                      <button onClick={() => handleDelete(dept.id)} className="text-red-600 hover:text-red-700 font-semibold">
-                        Delete
-                      </button>
+                      <ActionButtons onEdit={() => handleEdit(dept)} onDelete={() => handleDelete(dept.id)} />
                     </td>
                   </tr>
                 ))}

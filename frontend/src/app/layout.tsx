@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import './globals.css';
 import { Providers } from './providers';
 import { themeBootScript } from '@/lib/theme';
+import { fieldStylesCss } from '@/lib/fieldStyles';
 
 export const metadata: Metadata = {
   title: 'HRMS - Human Resource Management System',
@@ -17,6 +18,7 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeBootScript() }} />
+        <style dangerouslySetInnerHTML={{ __html: fieldStylesCss() }} />
       </head>
       <body>
         <Providers>{children}</Providers>

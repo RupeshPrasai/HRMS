@@ -1,25 +1,36 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
-export function middleware(request: NextRequest) {
-  const pathname = request.nextUrl.pathname;
-  const token = request.cookies.get('authToken')?.value;
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
-  // Public routes that don't require auth
-  const publicRoutes = ['/', '/auth/login', '/auth/register'];
-  const isPublicRoute = publicRoutes.includes(pathname);
+/** Asks the API whether the login is still good: not forged, expired, logged out or deactivated. */
+async function hasSession(request: NextRequest): Promise<boolean> {
+  const accessToken = request.cookies.get('authToken')?.value;
+  const refreshToken = request.cookies.get('refreshToken')?.value;
+  if (!accessToken && !refreshToken) return false;
+  try {
+    const response = await fetch(`${API_URL}/auth/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accessToken, refreshToken }),
+      cache: 'no-store',
+    });
+    return response.ok && (await response.json()).valid === true;
+  } catch {
+    return false; // Cannot verify, so do not let the request through.
+  }
+}
 
-  // Protected routes that require auth
-  const protectedRoutes = ['/dashboard', '/hr'];
-  const isProtectedRoute = protectedRoutes.some(route => pathname.startsWith(route));
+export async function middleware(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+  const isAuthPage = pathname.startsWith('/auth/');
 
-  // If trying to access protected route without token, redirect to login
-  if (isProtectedRoute && !token) {
+  // Everything except the sign-in pages and the landing redirect needs a session.
+  if (!isAuthPage && pathname !== '/' && !(await hasSession(request))) {
     return NextResponse.redirect(new URL('/auth/login', request.url));
   }
 
-  // If logged in and trying to access auth pages, redirect to dashboard
-  if ((pathname === '/auth/login' || pathname === '/auth/register') && token) {
+  if ((pathname === '/auth/login' || pathname === '/auth/register') && (await hasSession(request))) {
     return NextResponse.redirect(new URL('/dashboard', request.url));
   }
 
@@ -27,5 +38,6 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'],
+  // Skips Next's own assets and files in /public (anything with an extension).
+  matcher: ['/((?!_next/static|_next/image|.*\\..*).*)'],
 };

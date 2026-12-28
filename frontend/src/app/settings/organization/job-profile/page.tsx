@@ -11,6 +11,7 @@ import DatePicker from '@/components/DatePicker';
 import SelectWithAdd from '@/components/SelectWithAdd';
 import { ConfirmDialog, useConfirmDialog } from '@/components/ConfirmDialog';
 import { LoadingSpinner, InlineLoadingSpinner } from '@/components/LoadingSpinner';
+import ActionButtons from '@/components/ActionButtons';
 
 interface SkillOption {
   id: string;
@@ -893,22 +894,7 @@ export default function JobProfilePage() {
                     </span>
                   </td>
                   <td className="px-6 py-3 text-right flex items-center justify-end gap-2">
-                    <button
-                      onClick={() => openEdit(p)}
-                      className="p-2 text-amber-600 hover:bg-amber-50 rounded-lg transition"
-                      title="Edit job profile"
-                      aria-label="Edit job profile"
-                    >
-                      ✎
-                    </button>
-                    <button
-                      onClick={() => handleDelete(p)}
-                      className="p-2 text-gray-600 hover:bg-red-50 hover:text-red-600 rounded-lg transition"
-                      title="Delete job profile"
-                      aria-label="Delete job profile"
-                    >
-                      🗑
-                    </button>
+                    <ActionButtons onEdit={() => openEdit(p)} onDelete={() => handleDelete(p)} editTitle="Edit job profile" deleteTitle="Delete job profile" editLabel="Edit" deleteLabel="Delete" />
                   </td>
                 </tr>
               ))

@@ -5,6 +5,10 @@ import { useRouter } from 'next/navigation';
 import { apiClient, getErrorMessage } from '@/lib/api';
 import { ALL_COMPANIES, ORG_PREFIX, subtreeOf, useSelectedCompanyId } from '@/lib/companyScope';
 import DatePicker from '@/components/DatePicker';
+import { ToastContainer, setFlashToast, useToast } from '@/components/Toast';
+import CustomizeFields from './customize-fields';
+import { CatalogCategory, CatalogField, allFields, isMandatory } from './form-fields';
+import { useStepIcons } from '@/lib/stepIcons';
 
 interface Company {
   id: string;
@@ -31,6 +35,7 @@ interface Created {
   login: string | null;
   password: string | null;
   packet: boolean;
+  uploadFailed: string[];
 }
 
 type Values = Record<string, string>;
@@ -54,9 +59,13 @@ const Req = () => <span className="text-red-500">*</span>;
 const OPT = (list: string[]) => list.map((v) => ({ value: v, label: v }));
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  const iconFor = useStepIcons();
   return (
     <section className="py-6 border-t border-gray-200 first:border-t-0 first:pt-0 space-y-4">
-      <h3 className="text-base font-bold text-gray-900">{title}</h3>
+      <h3 className="text-base font-bold text-gray-900">
+        <span aria-hidden className="mr-2 empty:hidden">{iconFor(title)}</span>
+        {title}
+      </h3>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-5">{children}</div>
     </section>
   );
@@ -74,6 +83,7 @@ function quickFromEmployee(e: Row): Values {
   const str = (x: unknown) => (x === null || x === undefined ? '' : String(x));
   return {
     ...EMPTY,
+    ...Object.fromEntries(Object.entries(d).map(([k, val]) => [k, str(val)])),
     employee_id: str(e.employee_id),
     first_name: str(e.first_name),
     middle_name: str(e.middle_name),
@@ -124,7 +134,7 @@ const REQUIRED_TARGETS = ['first_name', 'last_name', 'joined_date', 'employment_
 // Quick-form fields kept inside `details`, as create does.
 const QUICK_DETAILS = ['preferred_name', 'marital_status', 'street2', 'pay_schedule', 'pay_type', 'pay_rate', 'pay_period', 'division_id', 'access', 'system_role'];
 
-function toUpdateBody(v: Values, existing: Row): Row {
+function toUpdateBody(v: Values, existing: Row, extraKeys: string[]): Row {
   const body: Row = {};
   QUICK_COLUMNS.forEach(([from, to]) => {
     const value = (v[from] || '').trim();
@@ -132,7 +142,7 @@ function toUpdateBody(v: Values, existing: Row): Row {
     else if (!REQUIRED_TARGETS.includes(to)) body[to] = null;
   });
   const details: Row = { ...existing };
-  [...QUICK_DETAILS, 'work_phone_ext'].forEach((key) => {
+  [...QUICK_DETAILS, ...extraKeys, 'work_phone_ext'].forEach((key) => {
     const target = key === 'work_phone_ext' ? 'work_extension' : key;
     const value = (v[key] || '').trim();
     if (value) details[target] = value;
@@ -166,6 +176,17 @@ export default function QuickAddForm({ companies, editId }: { companies: Company
   const [created, setCreated] = useState<Created | null>(null);
   const [copied, setCopied] = useState(false);
   const [hirePacket, setHirePacket] = useState(false);
+  const { toasts, addToast, removeToast } = useToast();
+  const [catalog, setCatalog] = useState<CatalogCategory[]>([]);
+  const fieldList = useMemo(() => allFields(catalog), [catalog]);
+  const shownKeys = useMemo(() => new Set(fieldList.filter((f) => f.on_form).map((f) => f.key)), [fieldList]);
+  const extraKeys = useMemo(() => fieldList.filter((f) => !f.builtin && f.field_type !== 'file').map((f) => f.key), [fieldList]);
+  useEffect(() => {
+    apiClient.getAddEmployeeFormCatalog().then((r) => setCatalog(r.data)).catch(() => setError('Failed to load the form fields'));
+  }, []);
+  const [customizing, setCustomizing] = useState(false);
+  const [files, setFiles] = useState<Record<string, File>>({});
+
 
   useEffect(() => {
     apiClient.getEmployees().then((r) => setEmployees(r.data)).catch(() => setEmployees([]));
@@ -229,7 +250,7 @@ export default function QuickAddForm({ companies, editId }: { companies: Company
       <input
         type={opts.type || 'text'}
         className={inputClass}
-        value={v[key]}
+        value={v[key] || ''}
         onChange={(e) => set(key, e.target.value)}
         placeholder={opts.placeholder}
         disabled={isEdit && key === 'employee_id'}
@@ -241,7 +262,7 @@ export default function QuickAddForm({ companies, editId }: { companies: Company
       <label className={labelClass}>
         {label} {opts.required && <Req />}
       </label>
-      <select className={inputClass} value={v[key]} onChange={(e) => set(key, e.target.value)}>
+      <select className={inputClass} value={v[key] || ''} onChange={(e) => set(key, e.target.value)}>
         <option value="">-Select-</option>
         {options.map((o) => (
           <option key={o.value} value={o.value}>
@@ -257,9 +278,102 @@ export default function QuickAddForm({ companies, editId }: { companies: Company
       <label className={labelClass}>
         {label} {required && <Req />}
       </label>
-      <DatePicker value={v[key]} onChange={(x) => set(key, x)} className={inputClass} placeholder="yyyy-mm-dd" />
+      <DatePicker value={v[key] || ''} onChange={(x) => set(key, x)} className={inputClass} placeholder="yyyy-mm-dd" />
     </div>
   );
+
+  // Fields with their own choices or layout; the rest are drawn from their definition.
+  const special: Record<string, () => React.ReactNode> = {
+    employment_status: () =>
+      select('employment_status', 'Employment Status', [
+        { value: 'ACTIVE', label: 'Active' }, { value: 'ON_LEAVE', label: 'On Leave' }, { value: 'INACTIVE', label: 'Inactive' },
+      ]),
+    reports_to_id: () => select('reports_to_id', 'Reports To', employees.map((e) => ({ value: e.id, label: `${e.first_name} ${e.last_name} (${e.employee_id})` }))),
+    company_id: () => (
+      <div key="company_id">
+        <label className={labelClass}>
+          Company <Req />
+        </label>
+        <select
+          className={inputClass}
+          value={v.company_id}
+          onChange={(e) => setV((old) => ({ ...old, company_id: e.target.value, department_id: '', division_id: '' }))}
+        >
+          {scoped.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+        <p className={hintClass}>Visible to this company and its subsidiaries only.</p>
+      </div>
+    ),
+    department_id: () =>
+      select('department_id', 'Department', departments.map((d) => ({ value: d.id, label: d.name })), {
+        required: true,
+        hint: departments.length ? undefined : 'No departments for this company yet. Add them under Organization > Departments.',
+      }),
+    division_id: () => select('division_id', 'Division', divisions.map((d) => ({ value: d.id, label: d.name }))),
+    location: () => select('location', 'Location', locations.map((l) => ({ value: l.name, label: l.name }))),
+  };
+
+  const field = (f: CatalogField) => {
+    if (special[f.key]) return special[f.key]();
+    if (f.field_type === 'date') return date(f.key, f.label, isMandatory(f));
+    if (f.field_type === 'select') return select(f.key, f.label, OPT(f.options || []), { required: isMandatory(f) });
+    if (f.field_type === 'area') {
+      return (
+        <div key={f.key} className="md:col-span-2">
+          <label className={labelClass}>{f.label}</label>
+          <textarea rows={3} maxLength={500} className={inputClass} value={v[f.key] || ''} onChange={(e) => set(f.key, e.target.value)} />
+        </div>
+      );
+    }
+    if (f.field_type === 'file') {
+      return (
+        <div key={f.key}>
+          <label className={labelClass}>{f.label}</label>
+          <input
+            type="file"
+            accept="application/pdf,image/png,image/jpeg"
+            className={inputClass}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file && file.size > 5 * 1024 * 1024) {
+                e.target.value = '';
+                return setError(`${f.label} is larger than 5 MB`);
+              }
+              setError('');
+              setFiles((old) => {
+                const next = { ...old };
+                if (file) next[f.label] = file;
+                else delete next[f.label];
+                return next;
+              });
+            }}
+          />
+          <p className={hintClass}>{files[f.label]?.name || 'PDF, JPG or PNG, up to 5 MB'}</p>
+        </div>
+      );
+    }
+    return text(f.key, f.label, { required: isMandatory(f), type: f.field_type });
+  };
+
+  /** Uploads the chosen files; returns the names of those that failed. */
+  const uploadFiles = async (employeeId: string) => {
+    const failed: string[] = [];
+    for (const f of fieldList) {
+      const file = files[f.label];
+      if (!file || !shownKeys.has(f.key)) continue;
+      await apiClient.uploadEmployeeDocument(employeeId, f.label.replace(/ \*.*\*$/, ''), file).catch(() => failed.push(f.label));
+    }
+    return failed;
+  };
+
+  const sections = catalog
+    .flatMap((c) => c.subcategories)
+    .map((sub) => ({ title: sub.name, fields: sub.fields.filter((f) => shownKeys.has(f.key) && !(hirePacket && PACKET_HIDES.includes(f.key))) }))
+    .filter((sub) => sub.fields.length);
 
   const submit = async (packet: boolean) => {
     setError('');
@@ -269,13 +383,26 @@ export default function QuickAddForm({ companies, editId }: { companies: Company
     ];
     const missing = need.find(([k]) => !v[k].trim());
     if (missing) return setError(`${missing[1]} is required`);
+    const unfilled = allFields(catalog).find(
+      (f) =>
+        shownKeys.has(f.key) &&
+        isMandatory(f) &&
+        !(f.key === 'reports_to_id' && employees.length === 0) &&
+        (f.field_type === 'file' ? !files[f.label] : !(v[f.key] || '').trim())
+    );
+    if (unfilled) return setError(`${unfilled.label} is required`);
     if (!v.work_email && !v.home_email) return setError('Enter a work email or a home email');
 
     if (isEdit) {
       setSaving(true);
       try {
-        await apiClient.updateEmployee(editId!, toUpdateBody(v, existingDetails));
-        router.push('/hr/people/employees');
+        await apiClient.updateEmployee(editId!, toUpdateBody(v, existingDetails, extraKeys));
+        const failed = await uploadFiles(editId!);
+        if (failed.length) setError(`Saved, but these files could not be uploaded: ${failed.join(', ')}`);
+        else {
+          setFlashToast('Employee updated successfully');
+          router.push('/hr/people/employees');
+        }
       } catch (err) {
         setError(getErrorMessage(err, 'Failed to save the employee'));
       } finally {
@@ -287,15 +414,25 @@ export default function QuickAddForm({ companies, editId }: { companies: Company
     setSaving(true);
     try {
       const body: Record<string, string> = {};
+      const extra: Record<string, string> = {};
       Object.entries(v).forEach(([k, val]) => {
-        if (val !== '' && !(k === 'system_role' && v.access !== 'allow')) body[k] = val.trim();
+        if (val === '' || (k === 'system_role' && v.access !== 'allow')) return;
+        // Fields removed from the form are not sent, apart from the built-in defaults.
+        const onForm = shownKeys.has(k) || ['employment_status', 'access', 'system_role'].includes(k);
+        if (!onForm) return;
+        if (extraKeys.includes(k)) extra[k] = val.trim();
+        else body[k] = val.trim();
       });
       // Hidden fields are not sent: the packet collects them from the employee.
       if (hirePacket) PACKET_HIDES.forEach((k) => delete body[k]);
       if (packet) body.hire_packet = 'yes';
 
-      const res = await apiClient.createQuickEmployee(body);
+      const res = await apiClient.createQuickEmployee(Object.keys(extra).length ? { ...body, extra } : body);
+      const uploadFailed = await uploadFiles(res.data.employee.id);
+      setFiles({});
+      addToast(packet ? 'Employee created and new hire packet requested' : 'Employee created successfully', 'success');
       setCreated({
+        uploadFailed,
         name: `${v.first_name.trim()} ${v.last_name.trim()}`,
         employee_id: res.data.employee.employee_id,
         login: res.data.username,
@@ -319,10 +456,16 @@ export default function QuickAddForm({ companies, editId }: { companies: Company
   if (created) {
     return (
       <div className="mt-3 w-full bg-white border border-gray-200 rounded-2xl shadow-sm p-8 max-w-2xl">
+        <ToastContainer toasts={toasts} onClose={removeToast} />
         <h2 className="text-xl font-bold text-gray-900">Employee created</h2>
         <p className="text-xs text-gray-500 mt-1 mb-6">
           {created.name} · Employee ID {created.employee_id}
         </p>
+        {created.uploadFailed.length > 0 && (
+          <p className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">
+            These files could not be uploaded: {created.uploadFailed.join(', ')}.
+          </p>
+        )}
         {created.packet && (
           <p className="mb-4 p-3 rounded-lg bg-indigo-50 border border-indigo-100 text-sm text-gray-700">
             New hire packet requested. Sending it is not set up yet, so nothing has been emailed to the employee.
@@ -367,6 +510,21 @@ export default function QuickAddForm({ companies, editId }: { companies: Company
     );
   }
 
+  if (customizing) {
+    return (
+      <CustomizeFields
+        catalog={catalog}
+        onCancel={() => setCustomizing(false)}
+        onSave={async (keys) => {
+          const res = await apiClient.saveAddEmployeeFormSelection(keys);
+          setCatalog(res.data);
+          setCustomizing(false);
+          addToast('Add Employee form saved', 'success');
+        }}
+      />
+    );
+  }
+
   return (
     <form
       onSubmit={(e) => {
@@ -375,12 +533,18 @@ export default function QuickAddForm({ companies, editId }: { companies: Company
       }}
       className="mt-3 w-full bg-white border border-gray-200 rounded-2xl shadow-sm p-8"
     >
+      <ToastContainer toasts={toasts} onClose={removeToast} />
       <div className="flex items-start justify-between mb-6">
         <div>
           <h2 className="text-xl font-bold text-gray-900">Quick Employee</h2>
           <p className="text-xs text-gray-500 mt-1">HR / People / Employees / Quick</p>
         </div>
-        <span className="text-xs font-semibold px-3 py-1 rounded-full bg-green-50 text-green-700">New Record</span>
+        <div className="flex items-center gap-3">
+          <button type="button" onClick={() => setCustomizing(true)} className="px-4 py-2 border border-indigo-500 text-indigo-600 text-sm font-semibold rounded-lg hover:bg-indigo-50">
+            Customize Add Employee Form
+          </button>
+          <span className="text-xs font-semibold px-3 py-1 rounded-full bg-green-50 text-green-700">New Record</span>
+        </div>
       </div>
 
       {error && <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">{error}</div>}
@@ -400,77 +564,13 @@ export default function QuickAddForm({ companies, editId }: { companies: Company
       </div>
       )}
 
-      <Section title="A. Personal Information">
-        {text('employee_id', 'Employee #', { placeholder: 'Leave blank for automatic' })}
-        {text('first_name', 'First Name', { required: true, placeholder: 'First name' })}
-        {text('middle_name', 'Middle Name', { placeholder: 'Middle name' })}
-        {text('last_name', 'Last Name', { required: true, placeholder: 'Last name' })}
-        {text('preferred_name', 'Preferred Name', { placeholder: 'Preferred name' })}
-        {date('birth_date', 'Birth Date')}
-        {!hirePacket && select('gender', 'Gender', OPT(['Male', 'Female', 'Other', 'Prefer not to say']))}
-        {!hirePacket && select('marital_status', 'Marital Status', OPT(['Single', 'Married', 'Divorced', 'Widowed']))}
-      </Section>
-
-      {!hirePacket && (
-        <Section title="B. Address">
-          {text('street1', 'Street 1', { full: true })}
-          {text('street2', 'Street 2', { full: true })}
-          {text('city', 'City')}
-          {text('province', 'Province')}
-          {text('postal_code', 'Postal Code')}
-          {text('country', 'Country')}
+      {sections.map((s) => (
+        <Section key={s.title} title={s.title}>
+          {s.fields.map(field)}
         </Section>
-      )}
+      ))}
 
-      <Section title="C. Compensation">
-        {select('pay_schedule', 'Pay Schedule', OPT(['Monthly', 'Bi-weekly', 'Weekly']))}
-        {select('pay_type', 'Pay Type', OPT(['Salary', 'Hourly']))}
-        {text('pay_rate', 'Pay Rate (NPR)', { type: 'number', placeholder: 'Rs' })}
-        {select('pay_period', 'Per', OPT(['Month', 'Hour', 'Day']))}
-      </Section>
-
-      <Section title="D. Contact">
-        {text('work_phone', 'Work Phone')}
-        {text('work_phone_ext', 'Ext')}
-        {!hirePacket && text('mobile_phone', 'Mobile Phone')}
-        {!hirePacket && text('home_phone', 'Home Phone')}
-        {text('work_email', 'Work Email', { type: 'email', placeholder: 'employee@company.com' })}
-        {text('home_email', 'Home Email', { type: 'email', placeholder: 'employee@email.com' })}
-      </Section>
-
-      <Section title="E. Job Information">
-        {date('hire_date', 'Hire Date', true)}
-        {select('employment_status', 'Employment Status', [
-          { value: 'ACTIVE', label: 'Active' }, { value: 'ON_LEAVE', label: 'On Leave' }, { value: 'INACTIVE', label: 'Inactive' },
-        ])}
-        {text('job_title', 'Job Title', { required: true, placeholder: 'e.g. Software Engineer' })}
-        {select('reports_to_id', 'Reports To', employees.map((e) => ({ value: e.id, label: `${e.first_name} ${e.last_name} (${e.employee_id})` })))}
-        <div>
-          <label className={labelClass}>
-            Company <Req />
-          </label>
-          <select
-            className={inputClass}
-            value={v.company_id}
-            onChange={(e) => setV((old) => ({ ...old, company_id: e.target.value, department_id: '', division_id: '' }))}
-          >
-            {scoped.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-          <p className={hintClass}>Visible to this company and its subsidiaries only.</p>
-        </div>
-        {select('department_id', 'Department', departments.map((d) => ({ value: d.id, label: d.name })), {
-          required: true,
-          hint: departments.length ? undefined : 'No departments for this company yet. Add them under Organization > Departments.',
-        })}
-        {select('division_id', 'Division', divisions.map((d) => ({ value: d.id, label: d.name })))}
-        {select('location', 'Location', locations.map((l) => ({ value: l.name, label: l.name })))}
-      </Section>
-
-      <Section title="F. Self-service Access">
+      <Section title="Self-service Access">
         <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-4">
           {[
             ['allow', 'Allow Access', 'They can log in with the access level you choose.'],

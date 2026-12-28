@@ -1,53 +1,70 @@
-import { Controller, Post, Body, Get, UseGuards, Request } from '@nestjs/common';
-import { ApiTags, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
+import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { AnyUser, CurrentUser, Public } from '@/common/auth/decorators';
+import type { AuthUser } from '@/common/auth/auth-user';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
+import { ForgotPasswordDto, RefreshDto, ResetPasswordDto, VerifySessionDto } from './dto/session.dto';
 
 @ApiTags('Authentication')
 @Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
+  @Public()
   @Post('register')
-  @ApiResponse({
-    status: 201,
-    description: 'User registered successfully',
-  })
-  register(@Body() registerDto: RegisterDto) {
-    return this.authService.register(registerDto);
+  register(@Body() dto: RegisterDto) {
+    return this.authService.register(dto);
   }
 
+  @Public()
   @Post('login')
-  @ApiResponse({
-    status: 200,
-    description: 'Login successful',
-  })
-  login(@Body() loginDto: LoginDto) {
-    return this.authService.login(loginDto);
+  @HttpCode(200)
+  login(@Body() dto: LoginDto) {
+    return this.authService.login(dto);
   }
 
-  @Get('me')
+  @Public()
+  @Post('refresh')
+  @HttpCode(200)
+  refresh(@Body() dto: RefreshDto) {
+    return this.authService.refresh(dto.refreshToken);
+  }
+
+  @Public()
+  @Post('verify')
+  @HttpCode(200)
+  verify(@Body() dto: VerifySessionDto) {
+    return this.authService.verifySession(dto.accessToken, dto.refreshToken);
+  }
+
+  @Public()
+  @Post('forgot-password')
+  @HttpCode(200)
+  forgot(@Body() dto: ForgotPasswordDto) {
+    return this.authService.forgotPassword(dto.email);
+  }
+
+  @Public()
+  @Post('reset-password')
+  @HttpCode(200)
+  reset(@Body() dto: ResetPasswordDto) {
+    return this.authService.resetPassword(dto.token, dto.password);
+  }
+
   @ApiBearerAuth()
-  @ApiResponse({
-    status: 200,
-    description: 'Get current user information',
-  })
-  getCurrentUser(@Request() req: any) {
-    // Extract user ID from JWT token
-    const userId = req.user?.sub || req.headers.authorization?.split(' ')[1];
-    if (!userId) {
-      return { message: 'User not authenticated' };
-    }
-    return this.authService.getCurrentUser(userId);
+  @AnyUser()
+  @Post('logout')
+  @HttpCode(200)
+  logout(@CurrentUser() user: AuthUser) {
+    return this.authService.logout(user.sessionId);
   }
 
-  @Post('validate-token')
-  @ApiResponse({
-    status: 200,
-    description: 'Token is valid',
-  })
-  validateToken(@Body() body: { token: string }) {
-    return this.authService.validateToken(body.token);
+  @ApiBearerAuth()
+  @AnyUser()
+  @Get('me')
+  me(@CurrentUser() user: AuthUser) {
+    return this.authService.me(user);
   }
 }

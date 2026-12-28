@@ -94,3 +94,17 @@ export function useToast() {
 
   return { toasts, addToast, removeToast };
 }
+
+const FLASH_KEY = 'flash-toast';
+
+/** Keeps a message for the next page, for when the save redirects away from the form. */
+export function setFlashToast(message: string) {
+  sessionStorage.setItem(FLASH_KEY, message);
+}
+
+/** Returns and clears the message kept by setFlashToast, if any. */
+export function takeFlashToast(): string | null {
+  const message = sessionStorage.getItem(FLASH_KEY);
+  sessionStorage.removeItem(FLASH_KEY);
+  return message;
+}

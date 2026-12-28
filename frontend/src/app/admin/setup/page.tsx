@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { useMenuIcons } from '@/lib/menuIcons';
 
 const ALL_SETUP_CATEGORIES = [
   {
@@ -211,6 +212,17 @@ const ALL_SETUP_CATEGORIES = [
     ],
   },
   {
+    id: 'access-level',
+    title: 'Access Level',
+    icon: '🔐',
+    description: 'Create employee, manager and custom access levels.',
+    color: 'bg-indigo-50 border-indigo-200',
+    flat: true,
+    links: [
+      { label: 'Access Level', href: '/settings/access-level' },
+    ],
+  },
+  {
     id: 'timeoff',
     title: 'Time Off',
     icon: '🏖️',
@@ -227,20 +239,24 @@ const ALL_SETUP_CATEGORIES = [
     id: 'appearance',
     title: 'Appearance',
     icon: '🎨',
-    description: 'Customize colors and text box style.',
+    description: 'Customize colors, form fields and action buttons.',
     color: 'bg-purple-50 border-purple-200',
     links: [
       { label: 'Button & Header Color', href: '/settings/appearance' },
-      { label: 'Text Box Style', href: '/settings/appearance/text-box' },
+      { label: 'Form Field Style', href: '/settings/appearance/text-box' },
+      { label: 'Edit & Delete Buttons', href: '/settings/appearance/actions' },
+      { label: 'Employee Photo Style', href: '/settings/appearance/photo' },
+      { label: 'Icons', href: '/settings/appearance/icons' },
     ],
   },
 ];
 
 // Only these categories are shown for now. Add an id here to show another category again.
-const VISIBLE_CATEGORY_IDS = ['org-structure', 'appearance'];
+const VISIBLE_CATEGORY_IDS = ['org-structure', 'access-level', 'appearance'];
 const SETUP_CATEGORIES = ALL_SETUP_CATEGORIES.filter((c) => VISIBLE_CATEGORY_IDS.includes(c.id));
 
 export default function SetupConfigurationPage() {
+  const menuIcon = useMenuIcons();
   const [selectedCategory, setSelectedCategory] = useState(SETUP_CATEGORIES[0]);
   const [selectedLink, setSelectedLink] = useState<{ label: string; href: string } | null>(null);
 
@@ -254,7 +270,7 @@ export default function SetupConfigurationPage() {
       <main className="flex-1 min-h-0">
         <div className="flex gap-0 h-full">
           {/* Left Column - Categories */}
-          <div className="w-64 bg-white border border-gray-200 overflow-hidden flex flex-col">
+          <div className="app-side-menu w-64 bg-white border border-gray-200 overflow-hidden flex flex-col">
             <div className="px-4 py-3 border-b border-gray-200 bg-gray-50">
               <h3 className="font-semibold text-gray-900 text-sm">Configuration</h3>
             </div>
@@ -264,7 +280,8 @@ export default function SetupConfigurationPage() {
                   key={category.id}
                   onClick={() => {
                     setSelectedCategory(category);
-                    setSelectedLink(null);
+                    // Flat categories have no submenu: open their page straight away.
+                    setSelectedLink(category.flat ? category.links[0] : null);
                   }}
                   className={`w-full text-left px-3 py-2 rounded font-medium text-sm transition ${
                     selectedCategory.id === category.id
@@ -272,34 +289,37 @@ export default function SetupConfigurationPage() {
                       : 'text-gray-700 hover:bg-gray-100'
                   }`}
                 >
-                  <span className="mr-2">{category.icon}</span>
+                  <span className="mr-2 empty:hidden">{menuIcon(category.title)}</span>
                   {category.title}
                 </button>
               ))}
             </nav>
           </div>
 
-          {/* Middle Column - Submenu Items */}
-          <div className="w-80 bg-white border-t border-b border-r border-gray-200 overflow-hidden flex flex-col">
-            <div className="px-4 py-3 border-b border-gray-200 bg-gray-50">
-              <h3 className="font-semibold text-gray-900 text-sm">{selectedCategory.title}</h3>
+          {/* Middle Column - Submenu Items (not shown for flat categories) */}
+          {!selectedCategory.flat && (
+            <div className="app-side-menu w-80 bg-white border-t border-b border-r border-gray-200 overflow-hidden flex flex-col">
+              <div className="px-4 py-3 border-b border-gray-200 bg-gray-50">
+                <h3 className="font-semibold text-gray-900 text-sm">{selectedCategory.title}</h3>
+              </div>
+              <nav className="p-2 space-y-1 overflow-y-auto flex-1">
+                {selectedCategory.links.map((link, idx) => (
+                  <button
+                    key={idx}
+                    onClick={() => setSelectedLink(link)}
+                    className={`w-full text-left block px-3 py-2 rounded font-medium text-sm transition ${
+                      selectedLink?.href === link.href
+                        ? 'bg-blue-100 text-blue-700 border-l-4 border-blue-600 pl-2'
+                        : 'text-gray-700 hover:bg-gray-100'
+                    }`}
+                  >
+                    <span aria-hidden className="mr-2 empty:hidden">{menuIcon(link.href)}</span>
+                    {link.label}
+                  </button>
+                ))}
+              </nav>
             </div>
-            <nav className="p-2 space-y-1 overflow-y-auto flex-1">
-              {selectedCategory.links.map((link, idx) => (
-                <button
-                  key={idx}
-                  onClick={() => setSelectedLink(link)}
-                  className={`w-full text-left block px-3 py-2 rounded font-medium text-sm transition ${
-                    selectedLink?.href === link.href
-                      ? 'bg-blue-100 text-blue-700 border-l-4 border-blue-600 pl-2'
-                      : 'text-gray-700 hover:bg-gray-100'
-                  }`}
-                >
-                  {link.label}
-                </button>
-              ))}
-            </nav>
-          </div>
+          )}
 
           {/* Right Column - Content Area with Iframe */}
           <div className="flex-1 min-w-0 bg-white border-t border-b border-r border-gray-200 p-0 overflow-hidden">
@@ -313,7 +333,7 @@ export default function SetupConfigurationPage() {
             ) : (
               <div className="p-8 text-center flex items-center justify-center h-full">
                 <div>
-                  <div className="text-5xl mb-4">{selectedCategory.icon}</div>
+                  <div className="text-5xl mb-4 empty:hidden">{menuIcon(selectedCategory.title)}</div>
                   <h2 className="text-2xl font-bold text-gray-900 mb-2">{selectedCategory.title}</h2>
                   <p className="text-gray-600">{selectedCategory.description}</p>
                   <p className="text-gray-500 mt-6">Select an item from the menu to view</p>

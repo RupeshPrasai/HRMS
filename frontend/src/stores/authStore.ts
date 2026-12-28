@@ -1,12 +1,16 @@
 import { create } from 'zustand';
 import { apiClient } from '@/lib/api';
+import { clearSession, getAccessToken, getRefreshToken, saveSession } from '@/lib/session';
 
-interface User {
+export interface User {
   id: string;
   username: string;
   email: string;
   first_name?: string;
   last_name?: string;
+  employee_id?: string | null;
+  roles: string[];
+  permissions: string[];
 }
 
 interface AuthState {
@@ -18,12 +22,16 @@ interface AuthState {
 
   login: (username: string, password: string) => Promise<void>;
   register: (username: string, email: string, password: string, firstName?: string, lastName?: string) => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<void>;
   checkAuth: () => Promise<void>;
-  hydrate: () => void;
+  hydrate: () => Promise<void>;
 }
 
-export const useAuthStore = create<AuthState>((set) => ({
+/** Admins may do everything; others need the module permission. */
+export const can = (user: User | null, permission: string) =>
+  !!user && (user.roles?.includes('Admin') || user.permissions?.includes(permission));
+
+export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   isLoading: false,
   error: null,
@@ -34,24 +42,10 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ isLoading: true, error: null });
     try {
       const { data } = await apiClient.login({ username, password });
-      apiClient.setToken(data.accessToken);
-
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('authToken', data.accessToken);
-        localStorage.setItem('user', JSON.stringify(data.user));
-        document.cookie = `authToken=${data.accessToken}; path=/; max-age=86400`;
-      }
-
-      set({
-        user: data.user,
-        isAuthenticated: true,
-        isLoading: false
-      });
+      saveSession(data);
+      set({ user: data.user, isAuthenticated: true, isLoading: false });
     } catch (error: any) {
-      set({
-        error: error.response?.data?.message || 'Login failed',
-        isLoading: false
-      });
+      set({ error: error.response?.data?.message || 'Login failed', isLoading: false });
       throw error;
     }
   },
@@ -66,37 +60,18 @@ export const useAuthStore = create<AuthState>((set) => ({
         first_name: firstName,
         last_name: lastName,
       });
-      apiClient.setToken(data.accessToken);
-
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('authToken', data.accessToken);
-        localStorage.setItem('user', JSON.stringify(data.user));
-        document.cookie = `authToken=${data.accessToken}; path=/; max-age=86400`;
-      }
-
-      set({
-        user: data.user,
-        isAuthenticated: true,
-        isLoading: false
-      });
+      saveSession(data);
+      set({ user: data.user, isAuthenticated: true, isLoading: false });
     } catch (error: any) {
-      set({
-        error: error.response?.data?.message || 'Registration failed',
-        isLoading: false
-      });
+      set({ error: error.response?.data?.message || 'Registration failed', isLoading: false });
       throw error;
     }
   },
 
-  logout: () => {
-    apiClient.setToken('');
-
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('authToken');
-      localStorage.removeItem('user');
-      document.cookie = 'authToken=; path=/; max-age=0';
-    }
-
+  logout: async () => {
+    // End the session on the server first; sign out locally even if that fails.
+    await apiClient.logout().catch(() => undefined);
+    clearSession();
     set({ user: null, isAuthenticated: false, error: null });
   },
 
@@ -109,27 +84,11 @@ export const useAuthStore = create<AuthState>((set) => ({
     }
   },
 
-  hydrate: () => {
-    if (typeof window !== 'undefined') {
-      const token = localStorage.getItem('authToken');
-      const user = localStorage.getItem('user');
-
-      if (token && user) {
-        try {
-          apiClient.setToken(token);
-          set({
-            user: JSON.parse(user),
-            isAuthenticated: true,
-            isHydrated: true
-          });
-        } catch (error) {
-          localStorage.removeItem('authToken');
-          localStorage.removeItem('user');
-          set({ isHydrated: true });
-        }
-      } else {
-        set({ isHydrated: true });
-      }
-    }
+  // Stored values are not proof of a login: the server has to confirm it.
+  hydrate: async () => {
+    if (typeof window === 'undefined') return;
+    if (getAccessToken() && getRefreshToken()) await get().checkAuth();
+    else clearSession();
+    set({ isHydrated: true });
   },
 }));

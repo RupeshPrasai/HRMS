@@ -1,9 +1,13 @@
+import { ApiBearerAuth } from '@nestjs/swagger';
+import { Access } from '@/common/auth/decorators';
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { BusinessUnitService } from './business-unit.service';
 import { CreateBusinessUnitDto, UpdateBusinessUnitDto } from './dto';
 
 @ApiTags('Business Units')
+@ApiBearerAuth()
+@Access('ORGANIZATION')
 @Controller('organizations/:organizationId/business-units')
 export class BusinessUnitController {
   constructor(private readonly service: BusinessUnitService) {}

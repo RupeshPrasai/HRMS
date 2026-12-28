@@ -839,6 +839,8 @@ model User {
   updated_at        DateTime  @updatedAt
 
   roles             Role[]    @relation("UserRoles")
+  refresh_tokens    RefreshToken[]
+  reset_tokens      PasswordResetToken[]
 
   @@map("users")
 }
@@ -870,6 +872,36 @@ model Permission {
 
   @@unique([resource, action])
   @@map("permissions")
+}
+
+model RefreshToken {
+  id                String    @id @default(cuid())
+  user_id           String
+  session_id        String    // shared by every rotation of one login
+  token_hash        String    @unique
+  expires_at        DateTime
+  revoked_at        DateTime?
+  created_at        DateTime  @default(now())
+
+  user              User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@index([session_id])
+  @@map("refresh_tokens")
+}
+
+model PasswordResetToken {
+  id                String    @id @default(cuid())
+  user_id           String
+  token_hash        String    @unique
+  expires_at        DateTime
+  used_at           DateTime?
+  created_at        DateTime  @default(now())
+
+  user              User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@map("password_reset_tokens")
 }
 
 // ============================================
@@ -1038,4 +1070,63 @@ model JobProfileSkill {
 
   @@unique([job_profile_id, skill_id])
   @@map("job_profile_skills")
+}
+
+// ============================================
+// ADD EMPLOYEE FORM CATALOG
+// ============================================
+// "Customize Add Employee Form": category > subcategory > field.
+
+model AddEmployeeFormCategory {
+  id            String                       @id @default(cuid())
+  name          String                       @unique
+  sort_order    Int                          @default(0)
+  subcategories AddEmployeeFormSubcategory[]
+
+  @@map("add_employee_form_categories")
+}
+
+model AddEmployeeFormSubcategory {
+  id          String                  @id @default(cuid())
+  category_id String
+  name        String
+  sort_order  Int                     @default(0)
+  category    AddEmployeeFormCategory @relation(fields: [category_id], references: [id], onDelete: Cascade)
+  fields      AddEmployeeFormField[]
+
+  @@unique([category_id, name])
+  @@index([category_id])
+  @@map("add_employee_form_subcategories")
+}
+
+model AddEmployeeFormField {
+  id             String                     @id @default(cuid())
+  subcategory_id String
+  key            String                     @unique
+  label          String
+  field_type     String                     @default("text") // text, email, number, date, select, area, file
+  options        String?                    // JSON array, for select fields
+  required       Boolean                    @default(false)
+  locked         Boolean                    @default(false) // always on the form
+  builtin        Boolean                    @default(false) // maps to an employee column; otherwise kept in details
+  on_form        Boolean                    @default(false) // shown on the Add Employee form
+  sort_order     Int                        @default(0)
+  subcategory    AddEmployeeFormSubcategory @relation(fields: [subcategory_id], references: [id], onDelete: Cascade)
+
+  @@index([subcategory_id])
+  @@map("add_employee_form_fields")
+}
+
+// ============================================
+// EMPLOYEE DRAFTS
+// ============================================
+// A partly filled employee record, saved so it can be finished later.
+
+model EmployeeDraft {
+  id         String   @id @default(cuid())
+  data       String   // JSON of the form values
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
+
+  @@map("employee_drafts")
 }
