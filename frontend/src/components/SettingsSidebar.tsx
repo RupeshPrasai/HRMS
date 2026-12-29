@@ -172,12 +172,7 @@ const allSettingsMenu: SettingsMenuItem[] = [
   {
     label: 'Time Off',
     icon: '🏖️',
-    submenu: [
-      { label: 'Leave Types', href: '/settings/timeoff/leave-types' },
-      { label: 'Time Off Policies', href: '/settings/timeoff/policies' },
-      { label: 'Accrual Rules', href: '/settings/timeoff/accrual' },
-      { label: 'Approval Workflow', href: '/settings/timeoff/approval-workflow' },
-    ],
+    href: '/settings/timeoff',
   },
   {
     label: 'Appearance',
@@ -194,7 +189,7 @@ const allSettingsMenu: SettingsMenuItem[] = [
 
 // Only these groups are shown for now. Other groups are kept in allSettingsMenu;
 // add their labels here to show them again.
-const VISIBLE_GROUPS = ['Organization', 'Access Level', 'Appearance'];
+const VISIBLE_GROUPS = ['Organization', 'Access Level', 'Time Off', 'Appearance'];
 const settingsMenu = allSettingsMenu.filter((item) => VISIBLE_GROUPS.includes(item.label));
 
 export default function SettingsSidebar() {
@@ -238,7 +233,7 @@ export default function SettingsSidebar() {
                 <div
                   className={`px-4 py-2.5 rounded-md font-medium flex items-center gap-3 transition mb-0.5 text-sm ${
                     pathname === item.href
-                      ? 'bg-green-50 text-green-700 border-l-4 border-green-600 pl-3'
+                      ? 'bg-indigo-50 header-text border-l-4 border-indigo-600 pl-3'
                       : 'text-slate-700 hover:text-slate-900 hover:bg-slate-200'
                   }`}
                 >
@@ -277,7 +272,7 @@ export default function SettingsSidebar() {
                         <div
                           className={`px-3 py-2 rounded-md text-xs font-medium transition ${
                             pathname === sub.href
-                              ? 'bg-green-50 text-green-700 border-l-2 border-green-600 pl-2'
+                              ? 'bg-indigo-50 header-text border-l-2 border-indigo-600 pl-2'
                               : 'text-slate-600 hover:text-slate-800 hover:bg-slate-150'
                           }`}
                         >

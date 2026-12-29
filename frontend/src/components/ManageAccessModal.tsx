@@ -22,7 +22,7 @@ const groupOf = (level: AccessLevelRecord): Group => (level.type === 'employee' 
 function Radio({ checked, onSelect, label, indent }: { checked: boolean; onSelect: () => void; label: string; indent?: boolean }) {
   return (
     <label className={`flex cursor-pointer items-center gap-2 py-1.5 text-sm ${indent ? 'ml-6' : ''} ${checked ? 'font-semibold text-gray-900' : 'text-gray-700'}`}>
-      <input type="radio" checked={checked} onChange={onSelect} className="h-4 w-4 accent-green-800" />
+      <input type="radio" checked={checked} onChange={onSelect} className="h-4 w-4 accent-indigo-600" />
       {label}
     </label>
   );
@@ -61,7 +61,7 @@ export default function ManageAccessModal({ name, jobTitle, current, levels, noA
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 text-left">
       <div role="dialog" aria-label="Manage Access" className="flex max-h-full w-full max-w-2xl flex-col rounded-xl bg-white shadow-2xl">
         <div className="flex items-center justify-between rounded-t-xl border-b border-gray-200 bg-gray-50 px-6 py-4">
-          <h3 className="text-xl font-bold text-green-800">Manage Access</h3>
+          <h3 className="text-xl font-bold header-text">Manage Access</h3>
           <button type="button" aria-label="Close" onClick={onClose} className="flex h-8 w-8 items-center justify-center rounded-full border border-gray-300 bg-white text-gray-600 hover:bg-gray-100">
             ✕
           </button>
@@ -84,7 +84,7 @@ export default function ManageAccessModal({ name, jobTitle, current, levels, noA
               <span className="rounded-full bg-gray-100 px-3 py-1 text-gray-900">{current.name}</span>
               <span aria-hidden>➜</span>
               {newName ? (
-                <span className="rounded-full bg-green-50 px-3 py-1 text-green-800">{newName}</span>
+                <span className="rounded-full bg-indigo-50 px-3 py-1 header-text">{newName}</span>
               ) : (
                 <span className="text-gray-500">Select new access below...</span>
               )}
@@ -99,14 +99,14 @@ export default function ManageAccessModal({ name, jobTitle, current, levels, noA
         </div>
 
         <div className="flex items-center justify-end gap-4 rounded-b-xl border-t border-gray-200 bg-gray-50 px-6 py-4">
-          <button type="button" onClick={onClose} className="text-sm font-medium text-blue-700 hover:underline">
+          <button type="button" onClick={onClose} className="text-sm font-medium header-text hover:underline">
             Cancel
           </button>
           <button
             type="button"
             disabled={!changed}
             onClick={() => onUpdate(group === 'none' ? null : levelId)}
-            className="rounded-full bg-green-800 px-5 py-2 text-sm font-semibold text-white hover:bg-green-900 disabled:bg-gray-200 disabled:text-gray-500"
+            className="rounded-full bg-indigo-600 px-5 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:bg-gray-200 disabled:text-gray-500"
           >
             Update Access
           </button>

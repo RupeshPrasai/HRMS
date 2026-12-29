@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useMenuIcons } from '@/lib/menuIcons';
 
@@ -228,11 +228,9 @@ const ALL_SETUP_CATEGORIES = [
     icon: '🏖️',
     description: 'Manage leave types, policies and accrual.',
     color: 'bg-blue-50 border-blue-200',
+    flat: true,
     links: [
-      { label: 'Leave Types', href: '/settings/timeoff/leave-types' },
-      { label: 'Time Off Policies', href: '/settings/timeoff/policies' },
-      { label: 'Accrual Rules', href: '/settings/timeoff/accrual' },
-      { label: 'Approval Workflow', href: '/settings/timeoff/approval-workflow' },
+      { label: 'Time Off', href: '/settings/timeoff' },
     ],
   },
   {
@@ -252,13 +250,23 @@ const ALL_SETUP_CATEGORIES = [
 ];
 
 // Only these categories are shown for now. Add an id here to show another category again.
-const VISIBLE_CATEGORY_IDS = ['org-structure', 'access-level', 'appearance'];
+const VISIBLE_CATEGORY_IDS = ['org-structure', 'access-level', 'timeoff', 'appearance'];
 const SETUP_CATEGORIES = ALL_SETUP_CATEGORIES.filter((c) => VISIBLE_CATEGORY_IDS.includes(c.id));
 
 export default function SetupConfigurationPage() {
   const menuIcon = useMenuIcons();
   const [selectedCategory, setSelectedCategory] = useState(SETUP_CATEGORIES[0]);
   const [selectedLink, setSelectedLink] = useState<{ label: string; href: string } | null>(null);
+  // A page in the frame can ask for the whole width.
+  const [fullWidth, setFullWidth] = useState(false);
+
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (e.origin === window.location.origin && e.data?.type === 'setup:full-width') setFullWidth(!!e.data.open);
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, []);
 
   return (
     <div className="h-[calc(100vh-72px)] flex flex-col bg-gray-50 overflow-hidden">
@@ -270,7 +278,7 @@ export default function SetupConfigurationPage() {
       <main className="flex-1 min-h-0">
         <div className="flex gap-0 h-full">
           {/* Left Column - Categories */}
-          <div className="app-side-menu w-64 bg-white border border-gray-200 overflow-hidden flex flex-col">
+          <div className={`app-side-menu w-64 bg-white border border-gray-200 overflow-hidden flex-col ${fullWidth ? 'hidden' : 'flex'}`}>
             <div className="px-4 py-3 border-b border-gray-200 bg-gray-50">
               <h3 className="font-semibold text-gray-900 text-sm">Configuration</h3>
             </div>
@@ -285,7 +293,7 @@ export default function SetupConfigurationPage() {
                   }}
                   className={`w-full text-left px-3 py-2 rounded font-medium text-sm transition ${
                     selectedCategory.id === category.id
-                      ? 'bg-blue-100 text-blue-700 border-l-4 border-blue-600'
+                      ? 'bg-indigo-100 header-text border-l-4 border-indigo-600'
                       : 'text-gray-700 hover:bg-gray-100'
                   }`}
                 >
@@ -309,7 +317,7 @@ export default function SetupConfigurationPage() {
                     onClick={() => setSelectedLink(link)}
                     className={`w-full text-left block px-3 py-2 rounded font-medium text-sm transition ${
                       selectedLink?.href === link.href
-                        ? 'bg-blue-100 text-blue-700 border-l-4 border-blue-600 pl-2'
+                        ? 'bg-indigo-100 header-text border-l-4 border-indigo-600 pl-2'
                         : 'text-gray-700 hover:bg-gray-100'
                     }`}
                   >
@@ -326,6 +334,8 @@ export default function SetupConfigurationPage() {
             {selectedLink ? (
               <iframe
                 key={selectedLink.href}
+                // A reloaded frame has closed whatever asked for the width.
+                onLoad={() => setFullWidth(false)}
                 src={`${selectedLink.href}?embedded=true`}
                 className="w-full h-full border-none"
                 title={selectedLink.label}

@@ -23,6 +23,7 @@ export const CATEGORIES: Record<Category, { title: string; options: Record<strin
       band: { label: 'Colour Header', note: 'Month bar in colour' },
       soft: { label: 'Soft Tint', note: 'Shaded day tiles' },
       marker: { label: 'Underline', note: 'Bar under the day' },
+      arrows: { label: 'Round Arrows', note: 'Pill buttons, grey header' },
     },
   },
   check: {
@@ -195,6 +196,22 @@ function calendarCss(): string {
   const day = '[data-cal-day]';
   const sel = `${day}[data-selected]`;
   const shape = (key: string, radius: string) => rule('calendar', key, day, `border-radius:${radius};`);
+  // The first and last things in the month bar are the previous and next arrows.
+  const arrow = (end: 'first' | 'last') => `[data-cal-head]>:is(button,span):${end}-child`;
+  const outlined = 'border:1px solid #9ca3af;border-radius:999px;background:rgb(var(--bg-white));';
+  const roundArrows =
+    rule('calendar', 'arrows', '[data-cal-head]', 'background:rgb(var(--bg-gray-50));border-radius:8px 8px 0 0;padding:8px;margin-bottom:0;align-items:center;') +
+    rule('calendar', 'arrows', '[data-cal-week]', 'background:rgb(var(--bg-gray-50));border-radius:0 0 8px 8px;font-weight:600;') +
+    (['first', 'last'] as const)
+      .map(
+        (end) =>
+          rule('calendar', 'arrows', arrow(end), `${outlined}display:flex;align-items:center;justify-content:center;width:2.5rem;height:1.75rem;font-size:0;`) +
+          rule('calendar', 'arrows', arrow(end), `content:'${end === 'first' ? '\\25C0' : '\\25B6'}';font-size:9px;`, '::before'),
+      )
+      .join('') +
+    rule('calendar', 'arrows', '[data-cal-head] :is(select,span:not(:first-child,:last-child))', `${outlined}padding:2px 8px;font-weight:400;`) +
+    shape('arrows', '10px') +
+    rule('calendar', 'arrows', sel, 'font-weight:700;');
   return (
     shape('rounded', '8px') +
     rule('calendar', 'rounded', box, 'border-radius:16px;') +
@@ -210,6 +227,7 @@ function calendarCss(): string {
     shape('soft', '10px') +
     rule('calendar', 'soft', `${day}:not([data-selected],[data-in-range],:disabled)`, 'background:#f3f4f6;') +
     rule('calendar', 'soft', sel, `background:${C100};color:${C700};font-weight:700;`) +
+    roundArrows +
     shape('marker', '0') +
     rule('calendar', 'marker', sel, `background:transparent;color:${C700};font-weight:700;box-shadow:inset 0 -3px 0 ${C600};`)
   );

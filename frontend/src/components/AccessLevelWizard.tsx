@@ -103,7 +103,7 @@ function AccessControl({
         )}
         {text ?? (value ? accessLabel(value) : '')}
       </span>
-      <div role="radiogroup" aria-label={`${label} access`} className="flex items-center overflow-visible rounded-full border border-green-800 bg-white">
+      <div role="radiogroup" aria-label={`${label} access`} className="flex items-center overflow-visible rounded-full border border-indigo-600 bg-white">
         {ACCESS_OPTIONS.map((o) => {
           const selected = value === o.value;
           return (
@@ -115,7 +115,7 @@ function AccessControl({
                 aria-label={o.label}
                 onClick={() => onChange(o.value)}
                 className={`flex h-8 w-9 items-center justify-center first:rounded-l-full last:rounded-r-full ${
-                  selected ? 'bg-green-800 text-white' : 'text-green-800 hover:bg-green-50'
+                  selected ? 'bg-indigo-600 text-white' : 'header-text hover:bg-indigo-50'
                 }`}
               >
                 <AccessIcon value={o.value} />
@@ -222,7 +222,7 @@ export default function AccessLevelWizard({ type: newType, levelId }: { type?: L
     return (
       <div className="space-y-3 text-sm text-gray-600">
         <p>This access level no longer exists.</p>
-        <Link href={`/settings/access-level${qs}`} className="text-blue-700 hover:underline">
+        <Link href={`/settings/access-level${qs}`} className="header-text hover:underline">
           Back to Access Levels
         </Link>
       </div>
@@ -235,7 +235,7 @@ export default function AccessLevelWizard({ type: newType, levelId }: { type?: L
         <span>‹</span> Access Levels
       </Link>
 
-      <h1 className="text-3xl font-bold text-green-800">{editing ? 'Edit' : 'New'} {title}</h1>
+      <h1 className="text-3xl font-bold header-text">{editing ? 'Edit' : 'New'} {title}</h1>
 
       {/* Step indicator */}
       {!editing && (
@@ -248,9 +248,9 @@ export default function AccessLevelWizard({ type: newType, levelId }: { type?: L
                   key={label}
                   type="button"
                   onClick={() => (i === 0 || name.trim()) && setStep(i === 0 ? 1 : 2)}
-                  className={`flex items-center gap-2 rounded-lg px-4 py-2 font-semibold ${current ? 'bg-gray-100 text-green-800' : 'text-gray-700'}`}
+                  className={`flex items-center gap-2 rounded-lg px-4 py-2 font-semibold ${current ? 'bg-gray-100 header-text' : 'text-gray-700'}`}
                 >
-                  <span className={`flex h-6 w-6 items-center justify-center rounded-full text-xs ${current ? 'bg-green-800 text-white' : 'border border-gray-700'}`}>
+                  <span className={`flex h-6 w-6 items-center justify-center rounded-full text-xs ${current ? 'bg-indigo-600 text-white' : 'border border-gray-700'}`}>
                     {i + 1}
                   </span>
                   {label}
@@ -276,7 +276,7 @@ export default function AccessLevelWizard({ type: newType, levelId }: { type?: L
                 id="access-name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="w-80 rounded-lg border border-green-800 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-green-700"
+                className="w-80 rounded-lg border border-indigo-600 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-600"
               />
             </div>
 
@@ -289,7 +289,7 @@ export default function AccessLevelWizard({ type: newType, levelId }: { type?: L
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 rows={3}
-                className="w-96 rounded-lg border border-gray-400 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-green-700"
+                className="w-96 rounded-lg border border-gray-400 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-600"
               />
             </div>
           </div>
@@ -298,10 +298,10 @@ export default function AccessLevelWizard({ type: newType, levelId }: { type?: L
 
       {(editing || step === 2) && (
         <div className="rounded-xl bg-white p-6 shadow-sm">
-          <h2 className="text-xl font-bold text-green-800">What Can People with this Access Level See?</h2>
+          <h2 className="text-xl font-bold header-text">What Can People with this Access Level See?</h2>
 
           <div className="mt-4 grid grid-cols-2 gap-3">
-            <div className="rounded-lg border-b-2 border-green-700 bg-white p-3">
+            <div className="rounded-lg border-b-2 border-indigo-600 bg-white p-3">
               <div className="font-semibold text-gray-900">See About Themselves</div>
               <div className="text-sm text-gray-500">Choose what people with this Access Level will see about themselves.</div>
             </div>
@@ -320,7 +320,7 @@ export default function AccessLevelWizard({ type: newType, levelId }: { type?: L
                 key={c.id}
                 type="button"
                 onClick={() => setActiveTab(c.name)}
-                className={`px-3 py-2 ${activeTab === c.name ? 'border-b-2 border-green-800 font-semibold text-green-800' : 'text-gray-600 hover:text-gray-900'}`}
+                className={`px-3 py-2 ${activeTab === c.name ? 'border-b-2 border-indigo-600 font-semibold header-text' : 'text-gray-600 hover:text-gray-900'}`}
               >
                 <span aria-hidden className="mr-2 empty:hidden">{iconFor(c.name)}</span>
                 {c.name}
@@ -332,7 +332,7 @@ export default function AccessLevelWizard({ type: newType, levelId }: { type?: L
             <>
               <div className="mt-4 flex items-start justify-between">
                 <div>
-                  <h3 className="text-lg font-semibold text-green-800">
+                  <h3 className="text-lg font-semibold header-text">
                     <span aria-hidden className="mr-2 empty:hidden">{iconFor(tab.name)}</span>
                     {tab.name}
                   </h3>
@@ -346,7 +346,7 @@ export default function AccessLevelWizard({ type: newType, levelId }: { type?: L
                       if (e.target.value) setAllInTab(e.target.value as Access);
                       e.target.value = '';
                     }}
-                    className="rounded border border-gray-300 px-2 py-1 text-sm text-green-800"
+                    className="rounded border border-gray-300 px-2 py-1 text-sm header-text"
                   >
                     <option value="">-Select-</option>
                     {BULK_OPTIONS.map((o) => (
@@ -372,7 +372,7 @@ export default function AccessLevelWizard({ type: newType, levelId }: { type?: L
                         <button
                           type="button"
                           onClick={() => setExpanded((prev) => ({ ...prev, [key]: !prev[key] }))}
-                          className="text-left font-medium text-blue-700"
+                          className="text-left font-medium header-text"
                         >
                           <span className="mr-1 inline-block w-3 text-xs">{isOpen ? '▾' : '▸'}</span>
                           <span aria-hidden className="mr-2 empty:hidden">{iconFor(sub.name)}</span>
@@ -419,7 +419,7 @@ export default function AccessLevelWizard({ type: newType, levelId }: { type?: L
 
       {/* Footer actions */}
       <div className={`flex justify-end gap-3 pt-2 ${editing ? 'sticky bottom-0 z-40 border-t border-gray-200 bg-gray-50 py-3' : ''}`}>
-        <button type="button" onClick={back} className="px-4 py-2 text-sm font-medium text-blue-700 hover:underline">
+        <button type="button" onClick={back} className="px-4 py-2 text-sm font-medium header-text hover:underline">
           Cancel
         </button>
         {editing ? (
@@ -427,7 +427,7 @@ export default function AccessLevelWizard({ type: newType, levelId }: { type?: L
             type="button"
             disabled={!name.trim()}
             onClick={save}
-            className="rounded-full bg-green-800 px-5 py-2 text-sm font-semibold text-white hover:bg-green-900 disabled:opacity-50"
+            className="rounded-full bg-indigo-600 px-5 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
           >
             Save Access Level
           </button>
@@ -436,7 +436,7 @@ export default function AccessLevelWizard({ type: newType, levelId }: { type?: L
             type="button"
             disabled={!name.trim()}
             onClick={() => setStep(2)}
-            className="rounded-full bg-green-800 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50"
+            className="rounded-full bg-indigo-600 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50"
           >
             Next Step
           </button>
@@ -449,7 +449,7 @@ export default function AccessLevelWizard({ type: newType, levelId }: { type?: L
             >
               Previous Step
             </button>
-            <button type="button" onClick={save} className="rounded-full bg-green-800 px-5 py-2 text-sm font-semibold text-white hover:bg-green-900">
+            <button type="button" onClick={save} className="rounded-full bg-indigo-600 px-5 py-2 text-sm font-semibold text-white hover:bg-indigo-700">
               Save &amp; Finish
             </button>
           </>

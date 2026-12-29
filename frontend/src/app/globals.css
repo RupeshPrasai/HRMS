@@ -21,6 +21,7 @@
   --h-2: var(--c-500);
   --h-3: var(--c-400);
   --h-fg: 255 255 255;
+  --h-text: var(--c-600);
 }
 
 .header-banner {
@@ -30,6 +31,10 @@
 .header-level-1 { background-color: rgb(var(--h-1)); color: rgb(var(--h-fg)); }
 .header-level-2 { background-color: rgb(var(--h-2)); color: rgb(var(--h-fg)); }
 .header-level-3 { background-color: rgb(var(--h-3)); color: rgb(var(--h-fg)); }
+
+/* Headings and labels in the same colour as the header. Dark mode needs a lighter shade. */
+.header-text { color: rgb(var(--h-text)); }
+html.dark .header-text { color: rgb(var(--c-300)); }
 
 /* Optional: colour the top bar too. */
 [data-color-topbar] .app-topbar {

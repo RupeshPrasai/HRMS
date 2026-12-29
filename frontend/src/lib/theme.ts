@@ -16,6 +16,7 @@ export const THEMES: Record<string, { label: string; base: string }> = {
   navyblue: { label: 'Navy', base: '#1e3a5f' },
   peacock: { label: 'Peacock', base: '#0e7490' },
   emerald: { label: 'Emerald', base: '#047857' },
+  forestgreen: { label: 'Forest Green', base: '#166534' },
   wine: { label: 'Wine', base: '#831843' },
   rose: { label: 'Rose', base: '#be185d' },
   gold: { label: 'Antique Gold', base: '#92610a' },
@@ -63,6 +64,7 @@ export const HEADER_SUGGESTIONS: Record<string, string[]> = {
   navyblue: ['midnight', 'navy', 'ocean'],
   peacock: ['ocean', 'aurora', 'emeraldsea'],
   emerald: ['emeraldsea', 'forest', 'aurora'],
+  forestgreen: ['forest', 'emeraldsea', 'soft'],
   wine: ['velvet', 'burgundy', 'twilight'],
   rose: ['twilight', 'velvet', 'soft'],
   gold: ['regalgold', 'charcoal', 'midnight'],
@@ -117,6 +119,8 @@ export function headerVars(key: string): Record<string, string> {
     '--h-2': shade(soft ? 100 : 500),
     '--h-3': shade(soft ? 50 : 400),
     '--h-fg': soft ? 'var(--c-900)' : '255 255 255',
+    // Text on white in the header's own colour; the soft tint is too pale to read.
+    '--h-text': soft ? 'var(--c-900)' : shade(600),
   };
 }
 

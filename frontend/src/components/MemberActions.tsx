@@ -28,14 +28,14 @@ const LOCK_EDIT = 'M6 11h6M6 11v9h6M8 11V8a4 4 0 0 1 8 0v1M14 20l1-3 5-5 2 2-5 5
 const KEY = 'M14 10a4 4 0 1 0-3.5 4L9 15.5V18H6.5v2.5H3V17l6.2-6.2A4 4 0 0 1 14 10zm-3-1h.01';
 const PERSON_KEY = 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-4 3-6 7-6 1 0 2 .1 3 .5M17 13a2.5 2.5 0 1 0 0 .1M17 15.5V21l1.5-1.5';
 
-const round = 'flex h-8 w-10 items-center justify-center rounded-full border border-gray-400 bg-white text-gray-800 hover:border-green-800';
+const round = 'flex h-8 w-10 items-center justify-center rounded-full border border-gray-400 bg-white text-gray-800 hover:border-indigo-600';
 
 function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 text-left">
       <div className="w-full max-w-md rounded-xl bg-white shadow-2xl">
         <div className="flex items-center justify-between rounded-t-xl border-b border-gray-200 bg-gray-50 px-6 py-4">
-          <h3 className="text-lg font-bold text-green-800">{title}</h3>
+          <h3 className="text-lg font-bold header-text">{title}</h3>
           <button type="button" aria-label="Close" onClick={onClose} className="text-gray-600 hover:text-gray-900">
             ✕
           </button>
@@ -119,7 +119,7 @@ export default function MemberActions({ employeeId, name, jobTitle, current, lev
             e.currentTarget.focus();
             setMenuOpen((o) => !o);
           }}
-          className={`${round} ${menuOpen ? 'border-2 border-green-800' : ''}`}
+          className={`${round} ${menuOpen ? 'border-2 border-indigo-600' : ''}`}
         >
           •••
         </button>
@@ -169,7 +169,7 @@ export default function MemberActions({ employeeId, name, jobTitle, current, lev
             />
             <p className="mt-2 text-xs text-gray-500">At least 8 characters. This signs them out everywhere.</p>
             <div className="mt-5 flex justify-end">
-              <button type="submit" disabled={busy} className="rounded-full bg-green-800 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50">
+              <button type="submit" disabled={busy} className="rounded-full bg-indigo-600 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50">
                 Reset Password
               </button>
             </div>

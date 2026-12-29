@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { apiClient } from '@/lib/api';
 import { ToastContainer, useToast } from '@/components/Toast';
 import AddEmployeesModal, { EmployeeRow, fullName } from '@/components/AddEmployeesModal';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import MemberActions from '@/components/MemberActions';
 import {
   AccessLevelRecord,
@@ -53,6 +54,8 @@ export default function AccessLevelPage() {
   const [search, setSearch] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // The level waiting for its delete to be confirmed.
+  const [deleting, setDeleting] = useState<AccessLevelRecord | null>(null);
   const { toasts, addToast, removeToast } = useToast();
 
   useEffect(() => {
@@ -179,7 +182,7 @@ export default function AccessLevelPage() {
       {/* Levels sidebar */}
       <aside className="w-64 shrink-0 space-y-1">
         <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-lg font-bold text-green-800">Levels</h2>
+          <h2 className="text-lg font-bold header-text">Levels</h2>
           <div
             className="relative"
             onBlur={(e) => {
@@ -243,7 +246,7 @@ export default function AccessLevelPage() {
       {/* Main panel */}
       <section className="min-w-0 flex-1 space-y-4">
         <div>
-          <h2 className="text-2xl font-bold text-green-800">{heading}</h2>
+          <h2 className="text-2xl font-bold header-text">{heading}</h2>
           <p className="mt-1 text-gray-600">
             {selectedLevel ? selectedLevel.description : 'Give your Employees Access Levels to determine their access to information in the system.'}
           </p>
@@ -255,14 +258,14 @@ export default function AccessLevelPage() {
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search..."
             aria-label="Search employees"
-            className="w-96 rounded-full border border-gray-400 bg-white px-4 py-2 text-sm outline-none focus:ring-2 focus:ring-green-700"
+            className="w-96 rounded-full border border-gray-400 bg-white px-4 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-600"
           />
           {selectedLevel && (
             <div className="flex items-center gap-3">
               <button
                 type="button"
                 onClick={() => setPickerOpen(true)}
-                className="flex items-center gap-2 rounded-full border border-green-800 bg-white px-4 py-2 text-sm font-medium text-gray-800 hover:bg-green-50"
+                className="flex items-center gap-2 rounded-full border border-indigo-600 bg-white px-4 py-2 text-sm font-medium text-gray-800 hover:bg-indigo-50"
               >
                 <span className="text-lg leading-none">⊕</span> Add Employees
               </button>
@@ -317,7 +320,7 @@ export default function AccessLevelPage() {
                       role="menuitem"
                       onClick={() => {
                         setSettingsOpen(false);
-                        if (window.confirm(`Delete the access level "${selectedLevel.name}"?`)) remove(selectedLevel.id);
+                        setDeleting(selectedLevel);
                       }}
                       className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm text-gray-900 hover:bg-gray-50"
                     >
@@ -371,7 +374,7 @@ export default function AccessLevelPage() {
                 {rows.map(({ e, level }) => (
                   <tr key={e.id} className="group hover:bg-gray-50">
                     <td className="px-6 py-4">
-                      <a href={`/hr/people/employees/${e.id}`} target="_top" className="font-medium text-blue-700 hover:underline">
+                      <a href={`/hr/people/employees/${e.id}`} target="_top" className="font-medium header-text hover:underline">
                         {fullName(e)}
                       </a>
                     </td>
@@ -405,6 +408,16 @@ export default function AccessLevelPage() {
           />
         )}
       </section>
+
+      <ConfirmDialog
+        isOpen={!!deleting}
+        options={{ title: 'Delete Access Level', message: `Are you sure you want to delete the access level "${deleting?.name}"?`, confirmText: 'Delete', isDangerous: true }}
+        onCancel={() => setDeleting(null)}
+        onConfirm={() => {
+          if (deleting) remove(deleting.id);
+          setDeleting(null);
+        }}
+      />
 
       <ToastContainer toasts={toasts} onClose={removeToast} />
     </div>

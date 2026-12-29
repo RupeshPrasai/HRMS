@@ -204,7 +204,7 @@ function CalendarPopup({ mode, onToggleMode, view, setView, isSelected, isBetwee
         <button type="button" onClick={() => shift(1)} className="w-7 h-7 rounded hover:bg-gray-100">›</button>
       </div>
 
-      <div className="grid grid-cols-7 text-center text-xs text-gray-500 mb-1">
+      <div data-cal-week className="grid grid-cols-7 text-center text-xs text-gray-500 mb-1">
         {WEEKDAYS.map((w) => <span key={w} className="py-1">{w}</span>)}
       </div>
       <div data-cal-grid className="grid grid-cols-7 gap-y-1 text-center text-sm">

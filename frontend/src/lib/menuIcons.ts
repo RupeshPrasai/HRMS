@@ -26,6 +26,7 @@ export const SETTINGS_MENU_ITEMS: MenuItem[] = [
   link('organization/job-profile', 'Job Profile', '💼 🪪 📄 🧑‍💼 📋 🔖'),
   link('organization/skills', 'Skills', '🎯 🛠️ 🧠 ⭐ 🏅 💡'),
   item('Access Level', 'Access Level', '🔐 🔑 🛡️ 🔒 🚪 👮', false),
+  item('Time Off', 'Time Off', '🏖️ 🌴 📅 🗓️ ⏳ ✈️', false),
   item('Appearance', 'Appearance', '🎨 🖌️ ✨ 🌈 👁️ 🪄', false),
   link('appearance', 'Button & Header Color', '🎨 🖌️ 🌈 🟦 🪣 ✨'),
   link('appearance/text-box', 'Form Field Style', '🔤 📝 ⌨️ 🔠 📋 ✍️'),
