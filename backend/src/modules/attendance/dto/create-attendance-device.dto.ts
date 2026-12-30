@@ -33,6 +33,12 @@ export class CreateAttendanceDeviceDto {
   @MaxLength(32)
   comm_key?: string;
 
+  /** IP addresses or ranges the device may push records from, comma separated. Blank turns push off. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  push_allowed_ips?: string;
+
   @IsOptional()
   @IsString()
   timezone?: string;

@@ -3,10 +3,8 @@ import { PrismaService } from '@/common/database/prisma.service';
 import { openSecret, sealSecret } from '@/common/crypto/secret-box';
 import { hashSecret } from './connector.service';
 import { ConnectorDeviceDto, SyncDto } from './dto/sync.dto';
-import { localToUtc } from './local-time';
+import { storePunches } from '../punch-ingest';
 
-/** Punch state sent by the device when the employee pressed a key. Anything else is left unknown. */
-const DIRECTIONS: Record<number, string> = { 0: 'IN', 1: 'OUT' };
 const DEFAULT_TIMEZONE = 'Asia/Kathmandu';
 
 interface Connector {
@@ -114,72 +112,21 @@ export class ConnectorSyncService {
       return { new_count: 0, duplicate_count: 0, unmatched_count: 0, invalid_count: 0 };
     }
 
-    const enrollments = dto.punches.length
-      ? await this.prisma.attendanceEnrollment.findMany({
-          where: { company_id: device.company_id, device_pin: { in: [...new Set(dto.punches.map((p) => p.pin))] } },
-        })
-      : [];
-    const employeeFor = (pin: string, localDay: string) =>
-      enrollments.find(
-        (e) =>
-          e.device_pin === pin &&
-          e.start_date.toISOString().slice(0, 10) <= localDay &&
-          (!e.end_date || e.end_date.toISOString().slice(0, 10) >= localDay),
-      )?.employee_id ?? null;
-
-    const rows = new Map<string, any>();
-    let invalid = 0;
-    for (const punch of dto.punches) {
-      const at = localToUtc(punch.device_time, device.timezone);
-      if (!at) {
-        invalid++;
-        continue;
-      }
-      const direction = DIRECTIONS[punch.state] ?? 'UNKNOWN';
-      const key = [device.company_id, device.id, punch.pin, at.toISOString(), direction].join('|');
-      rows.set(key, {
-        company_id: device.company_id,
-        device_id: device.id,
-        employee_id: employeeFor(punch.pin, punch.device_time.slice(0, 10)),
-        device_pin: punch.pin,
-        punched_at: at,
-        direction,
-        device_code: `verify:${punch.verify},state:${punch.state}`,
-        dedupe_key: key,
-      });
-    }
-
-    const known = rows.size
-      ? await this.prisma.attendancePunch.findMany({
-          where: { company_id: device.company_id, dedupe_key: { in: [...rows.keys()] } },
-          select: { dedupe_key: true },
-        })
-      : [];
-    known.forEach((k) => rows.delete(k.dedupe_key));
-    const fresh = [...rows.values()];
-    if (fresh.length) await this.prisma.attendancePunch.createMany({ data: fresh, skipDuplicates: true });
-
-    const newest = fresh.reduce<Date | null>((max, r) => (!max || r.punched_at > max ? r.punched_at : max), device.punch_checkpoint);
-    const counts = {
-      new_count: fresh.length,
-      duplicate_count: dto.punches.length - invalid - fresh.length,
-      unmatched_count: fresh.filter((r) => !r.employee_id).length,
-      invalid_count: invalid,
-    };
+    const { counts, checkpoint } = await storePunches(this.prisma, device, dto.punches);
     await this.prisma.attendanceDevice.update({
       where: { id: device.id },
       data: {
         last_connected_at: now,
         last_sync_at: now,
-        punch_checkpoint: newest,
+        punch_checkpoint: checkpoint,
         failed_runs: 0,
         ...(device.status !== 'OK' && { status: 'OK' }),
         ...(!device.serial_number && dto.serial_number && { serial_number: dto.serial_number }),
       },
     });
     // Quiet reads are not logged, or the log would fill with empty rows every few minutes.
-    if (fresh.length || invalid) {
-      await this.prisma.deviceSyncLog.create({ data: { ...log, ...counts, outcome: 'OK', checkpoint_after: newest } });
+    if (counts.new_count || counts.invalid_count) {
+      await this.prisma.deviceSyncLog.create({ data: { ...log, ...counts, outcome: 'OK', checkpoint_after: checkpoint } });
     }
     return counts;
   }

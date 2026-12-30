@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '@/common/database/prisma.service';
 import { sealSecret } from '@/common/crypto/secret-box';
+import { isValidIpList } from './push/allowed-ips';
 import { CreateAttendanceDeviceDto, UpdateAttendanceDeviceDto } from './dto';
 
 /** Never returned to the client: the sealed comm key. Clients see only whether one is set. */
@@ -15,6 +16,13 @@ function assertTimezone(tz: string) {
   } catch {
     throw new BadRequestException(`Unknown timezone: ${tz}`);
   }
+}
+
+/** Push identifies a device by serial number and checks where it comes from, so it needs both. */
+function assertPush(allowedIps: string | null | undefined, serial: string | null | undefined) {
+  if (!allowedIps?.trim()) return;
+  if (!isValidIpList(allowedIps)) throw new BadRequestException('Allowed IPs must be addresses or ranges, such as 203.0.113.7 or 198.51.100.0/24');
+  if (!serial?.trim()) throw new BadRequestException('Enter the device serial number to allow direct push');
 }
 
 @Injectable()
@@ -52,6 +60,7 @@ export class AttendanceDeviceService {
   async create(dto: CreateAttendanceDeviceDto) {
     if (dto.timezone) assertTimezone(dto.timezone);
     await this.assertBranch(dto.company_id, dto.location_id);
+    assertPush(dto.push_allowed_ips, dto.serial_number);
     const device = await this.prisma.attendanceDevice.create({
       data: {
         company_id: dto.company_id,
@@ -62,6 +71,7 @@ export class AttendanceDeviceService {
         port: dto.port ?? 4370,
         comm_key_encrypted: sealSecret(dto.comm_key?.trim() || '0'),
         timezone: dto.timezone ?? 'Asia/Kathmandu',
+        push_allowed_ips: dto.push_allowed_ips?.trim() || null,
         sync_interval_minutes: dto.sync_interval_minutes ?? 5,
         timeout_seconds: dto.timeout_seconds ?? 5,
         is_active: dto.is_active ?? true,
@@ -73,10 +83,11 @@ export class AttendanceDeviceService {
 
   async update(id: string, dto: UpdateAttendanceDeviceDto) {
     if (dto.timezone) assertTimezone(dto.timezone);
-    const current = await this.prisma.attendanceDevice.findUnique({ where: { id }, select: { company_id: true } });
+    const current = await this.prisma.attendanceDevice.findUnique({ where: { id }, select: { company_id: true, serial_number: true, push_allowed_ips: true } });
     if (!current) throw new NotFoundException('Device not found');
     await this.assertBranch(current.company_id, dto.location_id);
     await this.findOne(id);
+    assertPush(dto.push_allowed_ips ?? current.push_allowed_ips, dto.serial_number ?? current.serial_number);
     const connectionChanged = dto.ip_address !== undefined || dto.port !== undefined || dto.comm_key !== undefined;
     const device = await this.prisma.attendanceDevice.update({
       where: { id },
@@ -89,6 +100,7 @@ export class AttendanceDeviceService {
         // A changed IP or key may point at a different device: the serial must be checked again.
         ...(dto.comm_key !== undefined && { comm_key_encrypted: sealSecret(dto.comm_key.trim() || '0') }),
         ...(dto.timezone !== undefined && { timezone: dto.timezone }),
+        ...(dto.push_allowed_ips !== undefined && { push_allowed_ips: dto.push_allowed_ips.trim() || null }),
         ...(dto.sync_interval_minutes !== undefined && { sync_interval_minutes: dto.sync_interval_minutes }),
         ...(dto.timeout_seconds !== undefined && { timeout_seconds: dto.timeout_seconds }),
         ...(dto.is_active !== undefined && { is_active: dto.is_active }),

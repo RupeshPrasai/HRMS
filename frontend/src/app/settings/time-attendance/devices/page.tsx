@@ -12,6 +12,7 @@ interface Device {
   ip_address: string;
   port: number;
   serial_number: string | null;
+  push_allowed_ips: string | null;
   timezone: string;
   sync_interval_minutes: number;
   timeout_seconds: number;
@@ -29,6 +30,7 @@ interface Form {
   port: string;
   serial_number: string;
   comm_key: string;
+  push_allowed_ips: string;
   timezone: string;
   sync_interval_minutes: string;
   timeout_seconds: string;
@@ -42,6 +44,7 @@ const blankForm = (): Form => ({
   port: '4370',
   serial_number: '',
   comm_key: '',
+  push_allowed_ips: '',
   timezone: 'Asia/Kathmandu',
   sync_interval_minutes: '5',
   timeout_seconds: '5',
@@ -55,6 +58,7 @@ const formFromDevice = (d: Device): Form => ({
   port: String(d.port),
   serial_number: d.serial_number ?? '',
   comm_key: '',
+  push_allowed_ips: d.push_allowed_ips ?? '',
   timezone: d.timezone,
   sync_interval_minutes: String(d.sync_interval_minutes),
   timeout_seconds: String(d.timeout_seconds),
@@ -126,6 +130,7 @@ export default function AttendanceDevicesPage() {
       port,
       serial_number: form.serial_number.trim(),
       timezone: form.timezone,
+      push_allowed_ips: form.push_allowed_ips.trim(),
       sync_interval_minutes: sync,
       timeout_seconds: timeout,
       is_active: form.is_active,
@@ -227,6 +232,15 @@ export default function AttendanceDevicesPage() {
                 <input className={input} inputMode="numeric" value={form.timeout_seconds} onChange={(e) => set('timeout_seconds', e.target.value)} />
               </div>
             </div>
+          </div>
+
+          <div>
+            <label className={label}>Direct push: allowed IP addresses</label>
+            <input className={input} value={form.push_allowed_ips} onChange={(e) => set('push_allowed_ips', e.target.value)} placeholder="Blank = off. Example: 203.0.113.7" />
+            <p className="text-xs text-gray-500 mt-1">
+              Only for a device that sends records to HRMS itself (Comm, Cloud Server Setting). Enter the address HRMS sees it
+              coming from, usually the branch&apos;s public IP. Needs the serial number above.
+            </p>
           </div>
 
           <label className="flex items-center gap-2 text-sm text-gray-700">

@@ -1159,6 +1159,7 @@ model AttendanceDevice {
   ip_address            String
   port                  Int       @default(4370)
   comm_key_encrypted    String?                           // sealed with ATTENDANCE_SECRET_KEY; never returned by the API
+  push_allowed_ips      String?                           // addresses the device may push from; empty = push off
   timezone              String    @default("Asia/Kathmandu") // device clock timezone, used to convert punch times to UTC
   sync_interval_minutes Int       @default(5)
   timeout_seconds       Int       @default(5)
