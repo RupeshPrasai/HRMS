@@ -175,6 +175,11 @@ const allSettingsMenu: SettingsMenuItem[] = [
     href: '/settings/timeoff',
   },
   {
+    label: 'Time & Attendance',
+    icon: '⏱️',
+    href: '/settings/time-attendance',
+  },
+  {
     label: 'Appearance',
     icon: '🎨',
     submenu: [
@@ -189,7 +194,7 @@ const allSettingsMenu: SettingsMenuItem[] = [
 
 // Only these groups are shown for now. Other groups are kept in allSettingsMenu;
 // add their labels here to show them again.
-const VISIBLE_GROUPS = ['Organization', 'Access Level', 'Time Off', 'Appearance'];
+const VISIBLE_GROUPS = ['Organization', 'Access Level', 'Time Off', 'Time & Attendance', 'Appearance'];
 const settingsMenu = allSettingsMenu.filter((item) => VISIBLE_GROUPS.includes(item.label));
 
 export default function SettingsSidebar() {
@@ -201,9 +206,11 @@ export default function SettingsSidebar() {
     ...(can(user, 'USER:READ') ? [{ label: 'Users & Roles', href: '/settings/users' }] : []),
     ...(user?.roles?.includes('Admin') ? [{ label: 'Audit Log', href: '/settings/audit' }] : []),
   ];
+  // Time & Attendance is shown only to people with the ATTENDANCE permission (the API enforces it too).
+  const visibleSettings = settingsMenu.filter((item) => item.label !== 'Time & Attendance' || can(user, 'ATTENDANCE:READ'));
   const menu: SettingsMenuItem[] = adminLinks.length
-    ? [...settingsMenu, { label: 'Administration', icon: '🛡️', submenu: adminLinks }]
-    : settingsMenu;
+    ? [...visibleSettings, { label: 'Administration', icon: '🛡️', submenu: adminLinks }]
+    : visibleSettings;
   const [expandedSection, setExpandedSection] = useState<{ [key: string]: boolean }>({});
 
   useEffect(() => {

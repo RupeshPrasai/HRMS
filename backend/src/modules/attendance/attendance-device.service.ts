@@ -1,0 +1,102 @@
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { PrismaService } from '@/common/database/prisma.service';
+import { sealSecret } from '@/common/crypto/secret-box';
+import { CreateAttendanceDeviceDto, UpdateAttendanceDeviceDto } from './dto';
+
+/** Never returned to the client: the sealed comm key. Clients see only whether one is set. */
+function publicDevice<T extends { comm_key_encrypted: string | null }>(device: T) {
+  const { comm_key_encrypted, ...rest } = device;
+  return { ...rest, comm_key_set: comm_key_encrypted !== null };
+}
+
+function assertTimezone(tz: string) {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz });
+  } catch {
+    throw new BadRequestException(`Unknown timezone: ${tz}`);
+  }
+}
+
+@Injectable()
+export class AttendanceDeviceService {
+  constructor(private prisma: PrismaService) {}
+
+  async findAll(companyId?: string) {
+    const devices = await this.prisma.attendanceDevice.findMany({
+      where: companyId ? { company_id: companyId } : undefined,
+      orderBy: [{ company_id: 'asc' }, { name: 'asc' }],
+      include: { location: { select: { id: true, name: true } } },
+    });
+    return devices.map(publicDevice);
+  }
+
+  async findOne(id: string) {
+    const device = await this.prisma.attendanceDevice.findUnique({
+      where: { id },
+      include: { location: { select: { id: true, name: true } } },
+    });
+    if (!device) throw new NotFoundException('Device not found');
+    return publicDevice(device);
+  }
+
+  /** A device's branch must belong to the device's own company. */
+  private async assertBranch(companyId: string, locationId: string | null | undefined) {
+    if (!locationId) return;
+    const location = await this.prisma.location.findFirst({
+      where: { id: locationId, company_id: companyId },
+      select: { id: true },
+    });
+    if (!location) throw new BadRequestException('Branch does not belong to this company');
+  }
+
+  async create(dto: CreateAttendanceDeviceDto) {
+    if (dto.timezone) assertTimezone(dto.timezone);
+    await this.assertBranch(dto.company_id, dto.location_id);
+    const device = await this.prisma.attendanceDevice.create({
+      data: {
+        company_id: dto.company_id,
+        location_id: dto.location_id || null,
+        name: dto.name.trim(),
+        ip_address: dto.ip_address.trim(),
+        serial_number: dto.serial_number?.trim() || null,
+        port: dto.port ?? 4370,
+        comm_key_encrypted: sealSecret(dto.comm_key?.trim() || '0'),
+        timezone: dto.timezone ?? 'Asia/Kathmandu',
+        sync_interval_minutes: dto.sync_interval_minutes ?? 5,
+        timeout_seconds: dto.timeout_seconds ?? 5,
+        is_active: dto.is_active ?? true,
+      },
+      include: { location: { select: { id: true, name: true } } },
+    });
+    return publicDevice(device);
+  }
+
+  async update(id: string, dto: UpdateAttendanceDeviceDto) {
+    if (dto.timezone) assertTimezone(dto.timezone);
+    const current = await this.prisma.attendanceDevice.findUnique({ where: { id }, select: { company_id: true } });
+    if (!current) throw new NotFoundException('Device not found');
+    await this.assertBranch(current.company_id, dto.location_id);
+    await this.findOne(id);
+    const connectionChanged = dto.ip_address !== undefined || dto.port !== undefined || dto.comm_key !== undefined;
+    const device = await this.prisma.attendanceDevice.update({
+      where: { id },
+      data: {
+        ...(dto.name !== undefined && { name: dto.name.trim() }),
+        ...(dto.location_id !== undefined && { location_id: dto.location_id || null }),
+        ...(dto.ip_address !== undefined && { ip_address: dto.ip_address.trim() }),
+        ...(dto.port !== undefined && { port: dto.port }),
+        ...(dto.serial_number !== undefined && { serial_number: dto.serial_number.trim() || null }),
+        // A changed IP or key may point at a different device: the serial must be checked again.
+        ...(dto.comm_key !== undefined && { comm_key_encrypted: sealSecret(dto.comm_key.trim() || '0') }),
+        ...(dto.timezone !== undefined && { timezone: dto.timezone }),
+        ...(dto.sync_interval_minutes !== undefined && { sync_interval_minutes: dto.sync_interval_minutes }),
+        ...(dto.timeout_seconds !== undefined && { timeout_seconds: dto.timeout_seconds }),
+        ...(dto.is_active !== undefined && { is_active: dto.is_active }),
+        // A changed address or key may reach a different device: its serial is checked again.
+        ...(connectionChanged && { status: 'NEW', failed_runs: 0 }),
+      },
+      include: { location: { select: { id: true, name: true } } },
+    });
+    return publicDevice(device);
+  }
+}

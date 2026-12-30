@@ -94,6 +94,17 @@ const RULES: Partial<Record<Prisma.ModelName, ModelRule>> = {
   EmergencyContact: employeeChild,
   FamilyMember: employeeChild,
   EmployeeAssignment: employeeChild,
+  // Attendance: device data belongs to one company; enrollments follow the employee they belong to.
+  AttendanceDevice: companyOwned,
+  AttendancePunch: companyOwned,
+  DeviceSyncLog: companyOwned,
+  LocalConnector: companyOwned,
+  ConnectorEnrollmentToken: companyOwned,
+  AttendanceEnrollment: {
+    read: employeeChild.read,
+    write: employeeChild.write,
+    check: (s, data, isCreate) => companyOwned.check!(s, data, isCreate) && employeeChild.check!(s, data, isCreate),
+  },
 };
 
 const READS = ['findUnique', 'findUniqueOrThrow', 'findFirst', 'findFirstOrThrow', 'findMany', 'count', 'aggregate', 'groupBy'];
@@ -131,10 +142,16 @@ function applyScope(params: Prisma.MiddlewareParams, scope: AccessScope) {
 
 const AUDITED_ACTIONS = ['create', 'createMany', 'update', 'updateMany', 'upsert', 'delete', 'deleteMany'];
 // Tokens are secrets; the two join tables are recorded through their parent's update.
-const NOT_AUDITED = ['AuditLog', 'RefreshToken', 'PasswordResetToken', 'FiscalYearMonth', 'JobProfileSkill'];
-const SECRET_KEYS = ['password_hash', 'token_hash'];
+// Raw device imports are recorded in DeviceSyncLog, not punch by punch.
+const NOT_AUDITED = ['AttendancePunch', 'DeviceSyncLog', 'AuditLog', 'RefreshToken', 'PasswordResetToken', 'FiscalYearMonth', 'JobProfileSkill'];
+const SECRET_KEYS = ['password_hash', 'token_hash', 'credential_hash'];
 /** A login stamping last_login is not a change anyone needs to review. */
 const IGNORED_ONLY_KEYS = ['last_login'];
+/** Routine check-ins from connectors and devices, ignored for these records only. */
+const ROUTINE_KEYS: Record<string, string[]> = {
+  LocalConnector: ['last_heartbeat_at', 'last_ip', 'version', 'machine_name'],
+  AttendanceDevice: ['last_connected_at', 'last_sync_at', 'punch_checkpoint', 'failed_runs'],
+};
 
 export const toJson = (value: unknown): string | null =>
   value == null
@@ -170,7 +187,7 @@ export function registerDataHooks(client: PrismaClient) {
     const { model, action, args } = params;
     if (!model || !AUDITED_ACTIONS.includes(action) || NOT_AUDITED.includes(model)) return next(params);
     const data = action === 'upsert' ? args?.update : args?.data;
-    if (data && Object.keys(data).every((k) => IGNORED_ONLY_KEYS.includes(k))) return next(params);
+    if (data && Object.keys(data).every((k) => IGNORED_ONLY_KEYS.includes(k) || !!ROUTINE_KEYS[model]?.includes(k))) return next(params);
 
     // Read what is about to change, using the same (already scoped) filter.
     let before: any[] = [];

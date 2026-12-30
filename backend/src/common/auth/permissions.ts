@@ -1,5 +1,5 @@
 /** Modules that can be granted. Each controller names one with @Access(). */
-export const RESOURCES = ['ORGANIZATION', 'JOB', 'EMPLOYEE', 'USER'] as const;
+export const RESOURCES = ['ORGANIZATION', 'JOB', 'EMPLOYEE', 'USER', 'ATTENDANCE'] as const;
 export type Resource = (typeof RESOURCES)[number];
 
 export const ACTIONS = ['READ', 'CREATE', 'UPDATE', 'DELETE'] as const;

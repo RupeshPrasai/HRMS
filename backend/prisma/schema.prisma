@@ -6,7 +6,7 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
@@ -115,6 +115,12 @@ model Company {
   grades            Grade[]
   positions         Position[]
   organization_trees OrganizationTree[]
+  attendance_devices AttendanceDevice[]
+  attendance_enrollments AttendanceEnrollment[]
+  attendance_punches AttendancePunch[]
+  device_sync_logs DeviceSyncLog[]
+  local_connectors LocalConnector[]
+  connector_enrollment_tokens ConnectorEnrollmentToken[]
 
   @@unique([organization_id, code])
   @@index([parent_company_id])
@@ -251,6 +257,9 @@ model Location {
   manager           Employee? @relation("LocationManager", fields: [location_manager_id], references: [id], onDelete: SetNull)
   branches          Branch[]
   positions         Position[]
+  attendance_devices AttendanceDevice[]
+  local_connectors LocalConnector[]
+  connector_enrollment_tokens ConnectorEnrollmentToken[]
   cost_center       CostCenter? @relation(fields: [cost_center_id], references: [id], onDelete: SetNull)
 
   @@unique([company_id, code])
@@ -713,6 +722,8 @@ model Employee {
 
   // Contacts & Relations
   emergency_contacts EmergencyContact[]
+  attendance_enrollments AttendanceEnrollment[]
+  attendance_punches AttendancePunch[]
   family_members    FamilyMember[]
 
   @@unique([company_id, employee_id])
@@ -1129,4 +1140,154 @@ model EmployeeDraft {
   updated_at DateTime @updatedAt
 
   @@map("employee_drafts")
+}
+
+// ============================================
+// TIME & ATTENDANCE: DEVICES AND PUNCHES
+// ============================================
+// Raw punches from attendance devices. Design: docs/time-attendance/device-integration.md.
+// Enum-like fields are strings, as elsewhere in this schema.
+
+model AttendanceDevice {
+  id                    String    @id @default(cuid())
+  company_id            String
+  location_id           String?
+  name                  String
+  device_model          String    @default("ZKTeco K40 Pro")
+  connector             String    @default("ZK_TCP")      // protocol adapter that reads this device
+  serial_number         String?                           // read from the device; later pulls must match it
+  ip_address            String
+  port                  Int       @default(4370)
+  comm_key_encrypted    String?                           // sealed with ATTENDANCE_SECRET_KEY; never returned by the API
+  timezone              String    @default("Asia/Kathmandu") // device clock timezone, used to convert punch times to UTC
+  sync_interval_minutes Int       @default(5)
+  timeout_seconds       Int       @default(5)
+  is_active             Boolean   @default(true)
+  status                String    @default("NEW")         // NEW, OK, OFFLINE, CHECK_COMM_KEY, SERIAL_MISMATCH
+  last_connected_at     DateTime?
+  last_sync_at          DateTime?
+  punch_checkpoint      DateTime?                         // newest punch time read from this device (UTC)
+  failed_runs           Int       @default(0)             // consecutive failed pulls
+  created_at            DateTime  @default(now())
+  updated_at            DateTime  @updatedAt
+
+  company               Company   @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  location              Location? @relation(fields: [location_id], references: [id], onDelete: SetNull)
+  punches               AttendancePunch[]
+  sync_logs             DeviceSyncLog[]
+
+  @@unique([company_id, name])
+  @@index([company_id])
+  @@map("attendance_devices")
+}
+
+/// The device PIN an employee uses on attendance devices. PINs are unique within a company,
+/// so one PIN always means one person across all of that company's devices.
+model AttendanceEnrollment {
+  id          String    @id @default(cuid())
+  company_id  String
+  employee_id String
+  device_pin  String
+  start_date  DateTime
+  end_date    DateTime?
+  created_at  DateTime  @default(now())
+  updated_at  DateTime  @updatedAt
+
+  company     Company   @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  employee    Employee  @relation(fields: [employee_id], references: [id], onDelete: Cascade)
+
+  @@unique([company_id, device_pin])
+  @@index([employee_id])
+  @@map("attendance_enrollments")
+}
+
+model AttendancePunch {
+  id          String    @id @default(cuid())
+  company_id  String
+  device_id   String?
+  employee_id String?                  // null = not matched yet (shown for HR review)
+  device_pin  String
+  punched_at  DateTime                 // UTC
+  direction   String    @default("UNKNOWN") // IN, OUT, UNKNOWN
+  device_code String?                  // status or verify value exactly as the device sent it
+  source      String    @default("DEVICE") // DEVICE, MANUAL
+  dedupe_key  String    @unique         // company|device|pin|punched_at|direction
+  created_at  DateTime  @default(now())
+
+  company     Company   @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  device      AttendanceDevice? @relation(fields: [device_id], references: [id], onDelete: SetNull)
+  employee    Employee? @relation(fields: [employee_id], references: [id], onDelete: SetNull)
+
+  @@index([company_id, punched_at])
+  @@index([employee_id])
+  @@map("attendance_punches")
+}
+
+/// One row per pull attempt. Punch rows are never edited; this is the audit trail for each run.
+model DeviceSyncLog {
+  id              String    @id @default(cuid())
+  company_id      String
+  device_id       String
+  started_at      DateTime  @default(now())
+  finished_at     DateTime?
+  outcome         String    // OK, FAILED, UNREACHABLE, AUTH_FAILED, SERIAL_MISMATCH
+  new_count       Int       @default(0)
+  duplicate_count Int       @default(0)
+  unmatched_count Int       @default(0)
+  invalid_count   Int       @default(0)
+  checkpoint_after DateTime?
+  error_message   String?
+
+  company         Company         @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  device          AttendanceDevice @relation(fields: [device_id], references: [id], onDelete: Cascade)
+
+  @@index([device_id, started_at])
+  @@map("device_sync_logs")
+}
+
+// ============================================
+// LOCAL CONNECTOR (Windows service at a branch)
+// ============================================
+// Secrets are never stored in plain text: tokens and credentials are SHA-256 hashes.
+
+/// One-time token an admin creates to register a connector. Short-lived and single-use.
+model ConnectorEnrollmentToken {
+  id          String    @id @default(cuid())
+  company_id  String
+  location_id String?   // the branch the connector will serve
+  token_hash  String    @unique
+  expires_at  DateTime
+  used_at     DateTime?
+  created_by  String?   // user id
+  created_at  DateTime  @default(now())
+
+  company     Company   @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  location    Location? @relation(fields: [location_id], references: [id], onDelete: SetNull)
+
+  @@index([company_id])
+  @@map("connector_enrollment_tokens")
+}
+
+/// A registered connector. Its credential is revocable; a revoked connector is refused on every call.
+model LocalConnector {
+  id                String    @id @default(cuid())
+  company_id        String
+  location_id       String?
+  name              String
+  machine_name      String?
+  version           String?
+  status            String    @default("ACTIVE")   // ACTIVE, REVOKED
+  credential_hash   String    @unique
+  last_heartbeat_at DateTime?
+  last_ip           String?
+  registered_at     DateTime  @default(now())
+  revoked_at        DateTime?
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+
+  company           Company   @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  location          Location? @relation(fields: [location_id], references: [id], onDelete: SetNull)
+
+  @@index([company_id])
+  @@map("local_connectors")
 }

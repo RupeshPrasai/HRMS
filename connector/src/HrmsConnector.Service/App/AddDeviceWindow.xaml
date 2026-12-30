@@ -1,0 +1,22 @@
+<Window x:Class="HrmsConnector.Service.App.AddDeviceWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Add device to HRMS" Width="480" SizeToContent="Height" ResizeMode="NoResize"
+        Icon="/PeopleOSConnector;component/assets/peopleos.ico"
+        Background="White" FontFamily="Segoe UI" FontSize="13" WindowStartupLocation="CenterScreen">
+    <StackPanel Margin="24">
+        <TextBlock Text="Add this device to HRMS" Style="{StaticResource Value}" />
+        <TextBlock Style="{StaticResource Label}" Margin="0,4,0,16" TextWrapping="Wrap"
+                   Text="The device is tested first. It is saved under this connector's company and branch." />
+        <TextBlock Text="Device name (for example: Main gate)" Style="{StaticResource Label}" />
+        <TextBox x:Name="NameBox" Style="{StaticResource Field}" />
+        <TextBlock Text="IP address" Style="{StaticResource Label}" Margin="0,12,0,4" />
+        <TextBox x:Name="IpBox" Style="{StaticResource Field}" />
+        <TextBlock Text="Port" Style="{StaticResource Label}" Margin="0,12,0,4" />
+        <TextBox x:Name="PortBox" Style="{StaticResource Field}" />
+        <TextBlock Text="Comm key (0 if none)" Style="{StaticResource Label}" Margin="0,12,0,4" />
+        <PasswordBox x:Name="KeyBox" Password="0" Padding="6,6" BorderBrush="#C4CAD9" />
+        <TextBlock x:Name="Message" Foreground="#B91C1C" TextWrapping="Wrap" Margin="0,12,0,0" />
+        <Button x:Name="SubmitButton" Content="Test and add" IsDefault="True" Style="{StaticResource Primary}" HorizontalAlignment="Right" Margin="0,12,0,0" Click="Submit" />
+    </StackPanel>
+</Window>

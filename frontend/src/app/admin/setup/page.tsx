@@ -234,6 +234,18 @@ const ALL_SETUP_CATEGORIES = [
     ],
   },
   {
+    id: 'time-attendance',
+    title: 'Time & Attendance',
+    icon: '⏱️',
+    description: 'Attendance devices at each branch and the Windows connector that reads them.',
+    color: 'bg-teal-50 border-teal-200',
+    links: [
+      { label: 'Devices & connections', href: '/settings/time-attendance/devices' },
+      { label: 'Local connectors', href: '/settings/time-attendance/connectors' },
+      { label: 'Download connector', href: '/settings/time-attendance/download' },
+    ],
+  },
+  {
     id: 'appearance',
     title: 'Appearance',
     icon: '🎨',
@@ -250,7 +262,7 @@ const ALL_SETUP_CATEGORIES = [
 ];
 
 // Only these categories are shown for now. Add an id here to show another category again.
-const VISIBLE_CATEGORY_IDS = ['org-structure', 'access-level', 'timeoff', 'appearance'];
+const VISIBLE_CATEGORY_IDS = ['org-structure', 'access-level', 'timeoff', 'time-attendance', 'appearance'];
 const SETUP_CATEGORIES = ALL_SETUP_CATEGORIES.filter((c) => VISIBLE_CATEGORY_IDS.includes(c.id));
 
 export default function SetupConfigurationPage() {

@@ -1,0 +1,303 @@
+'use client';
+
+import { FormEvent, useEffect, useState } from 'react';
+import { apiClient, getErrorMessage } from '@/lib/api';
+import { DEVICE_STATUS_LABEL, TIMEZONES, formatTime, useAttendanceScope } from '@/lib/attendance';
+
+interface Device {
+  id: string;
+  company_id: string;
+  name: string;
+  location: { id: string; name: string } | null;
+  ip_address: string;
+  port: number;
+  serial_number: string | null;
+  timezone: string;
+  sync_interval_minutes: number;
+  timeout_seconds: number;
+  is_active: boolean;
+  status: string;
+  comm_key_set: boolean;
+  last_connected_at: string | null;
+  last_sync_at: string | null;
+}
+
+interface Form {
+  name: string;
+  location_id: string;
+  ip_address: string;
+  port: string;
+  serial_number: string;
+  comm_key: string;
+  timezone: string;
+  sync_interval_minutes: string;
+  timeout_seconds: string;
+  is_active: boolean;
+}
+
+const blankForm = (): Form => ({
+  name: '',
+  location_id: '',
+  ip_address: '',
+  port: '4370',
+  serial_number: '',
+  comm_key: '',
+  timezone: 'Asia/Kathmandu',
+  sync_interval_minutes: '5',
+  timeout_seconds: '5',
+  is_active: true,
+});
+
+const formFromDevice = (d: Device): Form => ({
+  name: d.name,
+  location_id: d.location?.id ?? '',
+  ip_address: d.ip_address,
+  port: String(d.port),
+  serial_number: d.serial_number ?? '',
+  comm_key: '',
+  timezone: d.timezone,
+  sync_interval_minutes: String(d.sync_interval_minutes),
+  timeout_seconds: String(d.timeout_seconds),
+  is_active: d.is_active,
+});
+
+const input = 'w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500';
+const label = 'block text-sm font-medium text-gray-700 mb-1';
+
+export default function AttendanceDevicesPage() {
+  const scope = useAttendanceScope();
+  const [devices, setDevices] = useState<Device[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [panel, setPanel] = useState<{ editing: Device | null } | null>(null);
+  const [form, setForm] = useState<Form>(blankForm());
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
+
+  const load = () => {
+    if (!scope.companyId) {
+      setDevices([]);
+      return;
+    }
+    setLoading(true);
+    apiClient
+      .getAttendanceDevices(scope.companyId)
+      .then((res) => setDevices(res.data))
+      .catch((err) => setError(getErrorMessage(err, 'Failed to load devices')))
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scope.companyId]);
+
+  const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((f) => ({ ...f, [key]: value }));
+
+  const openNew = () => {
+    setForm({ ...blankForm(), location_id: scope.locations[0]?.id ?? '' });
+    setFormError('');
+    setPanel({ editing: null });
+  };
+
+  const openEdit = (d: Device) => {
+    setForm(formFromDevice(d));
+    setFormError('');
+    setPanel({ editing: d });
+  };
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!scope.companyId) return;
+    const port = Number(form.port);
+    const sync = Number(form.sync_interval_minutes);
+    const timeout = Number(form.timeout_seconds);
+    if (!form.name.trim()) return setFormError('Enter a device name.');
+    if (!form.ip_address.trim()) return setFormError('Enter the device IP address.');
+    if (!Number.isInteger(port) || port < 1 || port > 65535) return setFormError('Port must be between 1 and 65535.');
+    if (!Number.isInteger(sync) || sync < 1 || sync > 60) return setFormError('Sync interval must be 1 to 60 minutes.');
+    if (!Number.isInteger(timeout) || timeout < 1 || timeout > 60) return setFormError('Timeout must be 1 to 60 seconds.');
+
+    // Blank comm key on edit means "keep the saved key". Only a typed value is sent.
+    const payload: Record<string, unknown> = {
+      name: form.name.trim(),
+      location_id: form.location_id,
+      ip_address: form.ip_address.trim(),
+      port,
+      serial_number: form.serial_number.trim(),
+      timezone: form.timezone,
+      sync_interval_minutes: sync,
+      timeout_seconds: timeout,
+      is_active: form.is_active,
+    };
+    if (form.comm_key.trim()) payload.comm_key = form.comm_key.trim();
+
+    setSaving(true);
+    setFormError('');
+    try {
+      if (panel?.editing) await apiClient.updateAttendanceDevice(panel.editing.id, payload);
+      else await apiClient.createAttendanceDevice({ ...payload, company_id: scope.companyId });
+      setPanel(null);
+      load();
+    } catch (err) {
+      setFormError(getErrorMessage(err, 'Could not save the device'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex justify-between items-start gap-4">
+        <div>
+          <h2 className="text-2xl font-black text-gray-900 tracking-tight">Devices & connections</h2>
+          <p className="text-gray-600 mt-1">Attendance devices on each branch's network. Their comm keys are stored encrypted and never shown again.</p>
+        </div>
+        <button
+          onClick={openNew}
+          disabled={!scope.companyId}
+          className="px-4 py-2 rounded-md bg-indigo-600 text-white font-semibold hover:bg-indigo-700 disabled:opacity-50"
+        >
+          + Add device
+        </button>
+      </div>
+
+      {(scope.hint || scope.error || error) && (
+        <div className="bg-amber-50 border border-amber-200 text-amber-800 rounded-md px-4 py-3 text-sm">
+          {scope.error || error || scope.hint}
+        </div>
+      )}
+
+      {panel && (
+        <form onSubmit={save} className="bg-white rounded-lg shadow-sm border border-gray-200 p-6 space-y-5">
+          <h3 className="text-lg font-bold text-gray-900">{panel.editing ? `Edit ${panel.editing.name}` : 'New device'}</h3>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className={label}>Device name</label>
+              <input className={input} value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="HO entrance K40" />
+            </div>
+            <div>
+              <label className={label}>Branch</label>
+              <select className={input} value={form.location_id} onChange={(e) => set('location_id', e.target.value)}>
+                <option value="">No branch</option>
+                {scope.locations.map((l) => (
+                  <option key={l.id} value={l.id}>{l.name}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className={label}>IP address</label>
+              <input className={input} value={form.ip_address} onChange={(e) => set('ip_address', e.target.value)} placeholder="192.168.1.201" />
+            </div>
+            <div>
+              <label className={label}>Port</label>
+              <input className={input} inputMode="numeric" value={form.port} onChange={(e) => set('port', e.target.value)} />
+            </div>
+            <div>
+              <label className={label}>Device serial number</label>
+              <input className={input} value={form.serial_number} onChange={(e) => set('serial_number', e.target.value)} placeholder="Read from the device when checked" />
+            </div>
+            <div>
+              <label className={label}>Comm key</label>
+              <input
+                type="password"
+                autoComplete="new-password"
+                className={input}
+                value={form.comm_key}
+                onChange={(e) => set('comm_key', e.target.value)}
+                placeholder={panel.editing?.comm_key_set ? 'Saved. Type to replace' : 'Blank means 0 (device default)'}
+              />
+            </div>
+            <div>
+              <label className={label}>Timezone</label>
+              <select className={input} value={form.timezone} onChange={(e) => set('timezone', e.target.value)}>
+                {TIMEZONES.map((tz) => (
+                  <option key={tz} value={tz}>{tz}</option>
+                ))}
+              </select>
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className={label}>Sync every (min)</label>
+                <input className={input} inputMode="numeric" value={form.sync_interval_minutes} onChange={(e) => set('sync_interval_minutes', e.target.value)} />
+              </div>
+              <div>
+                <label className={label}>Timeout (s)</label>
+                <input className={input} inputMode="numeric" value={form.timeout_seconds} onChange={(e) => set('timeout_seconds', e.target.value)} />
+              </div>
+            </div>
+          </div>
+
+          <label className="flex items-center gap-2 text-sm text-gray-700">
+            <input type="checkbox" checked={form.is_active} onChange={(e) => set('is_active', e.target.checked)} />
+            Active (sync on)
+          </label>
+
+          {formError && <p className="text-sm text-red-600">{formError}</p>}
+
+          <div className="flex justify-between items-center pt-2 border-t border-gray-200">
+            <button
+              type="button"
+              disabled
+              title="Needs the Windows connector, which is not installed yet"
+              className="px-4 py-2 rounded-md border border-gray-300 text-gray-400 text-sm cursor-not-allowed"
+            >
+              Test connection
+            </button>
+            <div className="flex gap-3">
+              <button type="button" onClick={() => setPanel(null)} className="px-4 py-2 rounded-md border border-gray-300 text-gray-700 hover:bg-gray-50">
+                Cancel
+              </button>
+              <button type="submit" disabled={saving} className="px-4 py-2 rounded-md bg-indigo-600 text-white font-semibold hover:bg-indigo-700 disabled:opacity-50">
+                {saving ? 'Saving…' : 'Save device'}
+              </button>
+            </div>
+          </div>
+          <p className="text-xs text-gray-500">A connector reads the devices of its own branch, so choose the branch. Syncing starts within a few minutes of saving.</p>
+        </form>
+      )}
+
+      <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-x-auto">
+        {loading ? (
+          <p className="p-6 text-sm text-gray-500">Loading devices…</p>
+        ) : devices.length === 0 ? (
+          <p className="p-6 text-sm text-gray-500">{scope.companyId ? 'No devices yet. Add one to start.' : 'Choose a company to see its devices.'}</p>
+        ) : (
+          <table className="min-w-full text-sm">
+            <thead className="bg-gray-50 text-left text-gray-600">
+              <tr>
+                <th className="px-4 py-3 font-semibold">Name</th>
+                <th className="px-4 py-3 font-semibold">Branch</th>
+                <th className="px-4 py-3 font-semibold">Address</th>
+                <th className="px-4 py-3 font-semibold">Serial</th>
+                <th className="px-4 py-3 font-semibold">Comm key</th>
+                <th className="px-4 py-3 font-semibold">Status</th>
+                <th className="px-4 py-3 font-semibold">Last connected</th>
+                <th className="px-4 py-3 font-semibold">Active</th>
+                <th className="px-4 py-3" />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {devices.map((d) => (
+                <tr key={d.id}>
+                  <td className="px-4 py-3 font-medium text-gray-900">{d.name}</td>
+                  <td className="px-4 py-3 text-gray-700">{d.location?.name ?? '—'}</td>
+                  <td className="px-4 py-3 text-gray-700">{d.ip_address}:{d.port}</td>
+                  <td className="px-4 py-3 text-gray-700">{d.serial_number || '—'}</td>
+                  <td className="px-4 py-3 text-gray-700">{d.comm_key_set ? 'Set' : 'Not set'}</td>
+                  <td className="px-4 py-3 text-gray-700">{DEVICE_STATUS_LABEL[d.status] ?? d.status}</td>
+                  <td className="px-4 py-3 text-gray-700">{formatTime(d.last_connected_at)}</td>
+                  <td className="px-4 py-3 text-gray-700">{d.is_active ? 'Yes' : 'No'}</td>
+                  <td className="px-4 py-3 text-right">
+                    <button onClick={() => openEdit(d)} className="text-indigo-600 hover:text-indigo-800 font-medium">Edit</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  );
+}

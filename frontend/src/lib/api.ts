@@ -310,6 +310,39 @@ class ApiClient {
     return this.client.get(`/organizations/*/companies/${companyId}/hierarchy`);
   }
 
+  // Time & Attendance: devices, connectors (backend/src/modules/attendance)
+  async getAttendanceDevices(companyId?: string) {
+    return this.client.get('/attendance/devices', { params: companyId ? { companyId } : undefined });
+  }
+
+  async createAttendanceDevice(data: any) {
+    return this.client.post('/attendance/devices', data);
+  }
+
+  async updateAttendanceDevice(id: string, data: any) {
+    return this.client.patch(`/attendance/devices/${id}`, data);
+  }
+
+  async getConnectorReleases() {
+    return this.client.get('/attendance/connectors/releases');
+  }
+
+  async downloadConnector(version: string) {
+    return this.client.get(`/attendance/connectors/releases/${encodeURIComponent(version)}/download`, { responseType: 'blob' });
+  }
+
+  async getConnectors(companyId?: string) {
+    return this.client.get('/attendance/connectors', { params: companyId ? { companyId } : undefined });
+  }
+
+  async createConnectorToken(data: { company_id: string; location_id?: string }) {
+    return this.client.post('/attendance/connectors/tokens', data);
+  }
+
+  async revokeConnector(id: string) {
+    return this.client.post(`/attendance/connectors/${id}/revoke`);
+  }
+
   async getChildCompanies(parentCompanyId: string) {
     return this.client.get(`/organizations/*/companies/${parentCompanyId}/children`);
   }
