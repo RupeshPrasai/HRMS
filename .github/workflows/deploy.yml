@@ -22,7 +22,6 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       sha: ${{ steps.meta.outputs.sha }}
-      registry_url: ${{ steps.meta.outputs.registry_url }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -82,7 +81,8 @@ jobs:
       APP_PUBLIC_URL: ${{ secrets.APP_PUBLIC_URL }}
       REDIS_URL: ${{ secrets.REDIS_URL }}
       TRUST_PROXY: ${{ secrets.TRUST_PROXY }}
-      REGISTRY: ${{ needs.build-and-push.outputs.registry_url }}
+      # Read here again: GitHub drops a job output that contains a secret, so the build job cannot pass it on.
+      REGISTRY_URL: ${{ secrets.REGISTRY_URL }}
       REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
       REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
       SHA: ${{ needs.build-and-push.outputs.sha }}
@@ -112,7 +112,7 @@ jobs:
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           # Values travel as environment variables, so characters in passwords are never run as shell.
-          envs: DATABASE_URL,JWT_SECRET,ATTENDANCE_SECRET_KEY,APP_PUBLIC_URL,REDIS_URL,TRUST_PROXY,REGISTRY,REGISTRY_USERNAME,REGISTRY_PASSWORD,SHA
+          envs: DATABASE_URL,JWT_SECRET,ATTENDANCE_SECRET_KEY,APP_PUBLIC_URL,REDIS_URL,TRUST_PROXY,REGISTRY_URL,REGISTRY_USERNAME,REGISTRY_PASSWORD,SHA
           script_stop: true
           script: |
             set -euo pipefail
@@ -139,6 +139,9 @@ jobs:
             # The API port is only reachable through the server's reverse proxy, so its headers can be trusted.
             put TRUST_PROXY "${TRUST_PROXY:-1}"
 
+            # Docker needs the host only. An empty value would silently mean Docker Hub.
+            REGISTRY="${REGISTRY_URL#https://}"; REGISTRY="${REGISTRY#http://}"; REGISTRY="${REGISTRY%%/*}"
+            [ -n "$REGISTRY" ] || { echo "REGISTRY_URL is empty"; exit 1; }
             printf '%s' "$REGISTRY_PASSWORD" | docker login "$REGISTRY" -u "$REGISTRY_USERNAME" --password-stdin
             docker pull "$REGISTRY/hrms-api:${SHA}"
             docker pull "$REGISTRY/hrms-web:${SHA}"
