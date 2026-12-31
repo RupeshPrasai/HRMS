@@ -80,9 +80,7 @@ jobs:
       JWT_SECRET: ${{ secrets.JWT_SECRET }}
       ATTENDANCE_SECRET_KEY: ${{ secrets.ATTENDANCE_SECRET_KEY }}
       APP_PUBLIC_URL: ${{ secrets.APP_PUBLIC_URL }}
-      REDIS_HOST: ${{ secrets.REDIS_HOST }}
-      REDIS_PORT: ${{ secrets.REDIS_PORT }}
-      REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
+      REDIS_URL: ${{ secrets.REDIS_URL }}
       TRUST_PROXY: ${{ secrets.TRUST_PROXY }}
       REGISTRY: ${{ needs.build-and-push.outputs.registry_url }}
       REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
@@ -114,7 +112,7 @@ jobs:
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           # Values travel as environment variables, so characters in passwords are never run as shell.
-          envs: DATABASE_URL,JWT_SECRET,ATTENDANCE_SECRET_KEY,APP_PUBLIC_URL,REDIS_HOST,REDIS_PORT,REDIS_PASSWORD,TRUST_PROXY,REGISTRY,REGISTRY_USERNAME,REGISTRY_PASSWORD,SHA
+          envs: DATABASE_URL,JWT_SECRET,ATTENDANCE_SECRET_KEY,APP_PUBLIC_URL,REDIS_URL,TRUST_PROXY,REGISTRY,REGISTRY_USERNAME,REGISTRY_PASSWORD,SHA
           script_stop: true
           script: |
             set -euo pipefail
@@ -137,9 +135,7 @@ jobs:
             put JWT_SECRET "$JWT_SECRET"
             put ATTENDANCE_SECRET_KEY "$ATTENDANCE_SECRET_KEY"
             put CORS_ORIGIN "${APP_PUBLIC_URL%/}"
-            put REDIS_HOST "${REDIS_HOST:-}"
-            put REDIS_PORT "${REDIS_PORT:-6379}"
-            put REDIS_PASSWORD "${REDIS_PASSWORD:-}"
+            put REDIS_URL "${REDIS_URL:-}"
             # The API port is only reachable through the server's reverse proxy, so its headers can be trusted.
             put TRUST_PROXY "${TRUST_PROXY:-1}"
 

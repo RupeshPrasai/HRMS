@@ -10,7 +10,7 @@ import { requestContext } from '../request-context';
  * from. A database write bumps the number (see data-hooks.ts), so older answers are never read again
  * and simply expire. A read that overlaps a write lands under the old number, so it cannot linger.
  *
- * The cache is optional: with no REDIS_HOST, or Redis down, everything is read from the database.
+ * The cache is optional: with no REDIS_URL, or Redis down, everything is read from the database.
  */
 export type CacheTag =
   | 'holidays'
@@ -34,12 +34,10 @@ let bypassUntil = 0;
 
 function redis() {
   if (client !== undefined) return client;
-  const host = process.env.REDIS_HOST;
-  if (!host) return (client = null);
-  client = new Redis({
-    host,
-    port: Number(process.env.REDIS_PORT || 6379),
-    password: process.env.REDIS_PASSWORD || undefined,
+  // redis://[:password@]host:port[/database]
+  const url = process.env.REDIS_URL;
+  if (!url) return (client = null);
+  client = new Redis(url, {
     // Fail straight away when Redis is unreachable; the database is the fallback.
     enableOfflineQueue: false,
     maxRetriesPerRequest: 1,

@@ -23,7 +23,7 @@ build images → private registry → SSH + `docker run`.
 | `ATTENDANCE_SECRET_KEY` | yes | `openssl rand -base64 32`. **Keep a copy.** If it changes, saved device comm keys can no longer be read |
 | `APP_PUBLIC_URL` | yes | Web address, e.g. `https://hrms.example.com` (the API accepts browser calls from it) |
 | `API_PUBLIC_URL` | yes | API address, e.g. `https://hrms-api.example.com`. Built into the web image: redeploy after changing it |
-| `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD` | no | Without `REDIS_HOST` the API reads everything from the database. The cache holds staff names and punch times, so do not use a Redis open to the internet |
+| `REDIS_URL` | no | e.g. `redis://cms-redis:6379/1` (the last number picks the database). Without it the API reads everything from the database. The cache holds staff names and punch times, so do not use a Redis open to the internet |
 | `TRUST_PROXY` | no | Defaults to `1` (one reverse proxy) |
 
 The web container also calls `API_PUBLIC_URL` itself, to check each sign-in, so that address must resolve and
