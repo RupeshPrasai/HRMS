@@ -13,7 +13,7 @@ export function setSelectedCompanyId(id: string) {
   window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
-/** Current top-bar company selection; updates live, also across the /admin/setup iframe. */
+/** Current top-bar company selection; updates live, also across tabs. */
 export function useSelectedCompanyId(): string {
   const [id, setId] = useState<string>(ALL_COMPANIES);
 

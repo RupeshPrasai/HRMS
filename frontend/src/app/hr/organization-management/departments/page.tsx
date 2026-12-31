@@ -47,7 +47,7 @@ export default function DepartmentsPage() {
   const fetchDepartments = async () => {
     try {
       setLoading(true);
-      const response = await apiClient.client.get('/departments');
+      const response = await apiClient['client'].get('/departments');
       setDepartments(response.data);
     } catch (error) {
       console.error('Failed to fetch departments:', error);
@@ -60,9 +60,9 @@ export default function DepartmentsPage() {
     e.preventDefault();
     try {
       if (editingId) {
-        await apiClient.client.patch(`/departments/${editingId}`, formData);
+        await apiClient['client'].patch(`/departments/${editingId}`, formData);
       } else {
-        await apiClient.client.post('/departments', formData);
+        await apiClient['client'].post('/departments', formData);
       }
       fetchDepartments();
       resetForm();
@@ -74,7 +74,7 @@ export default function DepartmentsPage() {
   const handleDelete = async (id: string) => {
     if (confirm('Are you sure you want to delete this department?')) {
       try {
-        await apiClient.client.delete(`/departments/${id}`);
+        await apiClient['client'].delete(`/departments/${id}`);
         fetchDepartments();
       } catch (error) {
         console.error('Failed to delete department:', error);
@@ -90,7 +90,7 @@ export default function DepartmentsPage() {
       company_id: dept.company_id,
       division_id: dept.division_id || '',
       parent_department_id: dept.parent_department_id,
-    });
+    } as typeof formData);
     setEditingId(dept.id);
     setShowForm(true);
   };
@@ -102,8 +102,8 @@ export default function DepartmentsPage() {
       description: '',
       company_id: '',
       division_id: '',
-      parent_department_id: null,
-    });
+      parent_department_id: null as unknown as string,
+    } as typeof formData);
     setEditingId(null);
     setShowForm(false);
   };

@@ -21,6 +21,7 @@ import { JobProfileModule } from '@/modules/job-profile/job-profile.module';
 import { JobFamilyModule } from '@/modules/job-family/job-family.module';
 import { LocationModule } from '@/modules/location/location.module';
 import { AttendanceModule } from '@/modules/attendance/attendance.module';
+import { HolidayModule } from '@/modules/holiday/holiday.module';
 // import { GradeModule } from '@/modules/grade/grade.module';
 // import { JobModule } from '@/modules/job/job.module';
 // import { PositionModule } from '@/modules/position/position.module';
@@ -48,6 +49,7 @@ import { AttendanceModule } from '@/modules/attendance/attendance.module';
     JobFamilyModule,
     EmployeeModule,
     AttendanceModule,
+    HolidayModule,
     // GradeModule,
     // JobModule,
     // PositionModule,

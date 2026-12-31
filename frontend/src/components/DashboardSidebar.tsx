@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { useChosenIcons } from '@/lib/stepIcons';
+import { can, useAuthStore } from '@/stores/authStore';
 
 const ICON_PATHS: Record<string, string> = {
   home: 'M3 10.5L12 3l9 7.5V21h-6v-6H9v6H3z',
@@ -40,7 +41,7 @@ type NavItem =
   | { label: string; icon: string; href: string }
   | { label: string; icon: string; submenu: { label: string; href: string }[] };
 
-// Only People > Employees and Administration > Settings are shown for now.
+// Only People, Time & Attendance and Administration > Settings are shown for now.
 // Other menu items are hidden (not deleted); add them back here when their features are built.
 const NAV_ITEMS: NavItem[] = [
   {
@@ -50,14 +51,22 @@ const NAV_ITEMS: NavItem[] = [
       { label: 'Employees', href: '/hr/people/employees' },
     ],
   },
+  {
+    label: 'Time & Attendance',
+    icon: 'clock',
+    submenu: [{ label: 'Daily attendance', href: '/hr/time-attendance/daily' }],
+  },
 ];
 
 export function DashboardSidebar() {
   const pathname = usePathname();
+  const user = useAuthStore((state) => state.user);
+  // Hiding the item is convenience only; the API enforces access.
+  const items = NAV_ITEMS.filter((item) => item.label !== 'Time & Attendance' || can(user, 'ATTENDANCE:READ'));
 
   // Which menu section a page belongs to. Only one section is open at a time.
   const sectionOf = (path: string) =>
-    path.startsWith('/hr/people') ? 'People' : path.startsWith('/admin/setup') || path.startsWith('/help') ? 'Administration' : null;
+    path.startsWith('/hr/people') ? 'People' : path.startsWith('/hr/time-attendance') ? 'Time & Attendance' : path.startsWith('/settings') || path.startsWith('/hr/organization/') || path.startsWith('/help') ? 'Administration' : null;
 
   const [openMenu, setOpenMenu] = useState<string | null>(() => sectionOf(pathname));
 
@@ -86,7 +95,7 @@ export function DashboardSidebar() {
       </div>
 
       <nav className="px-3 pt-5 space-y-1 flex-1 overflow-y-auto">
-        {NAV_ITEMS.map((item) => {
+        {items.map((item) => {
           const hasSubmenu = 'submenu' in item;
           const isExpanded = openMenu === item.label;
 
@@ -144,8 +153,8 @@ export function DashboardSidebar() {
           </button>
           {(openMenu === 'Administration') && (
             <div className="mt-1 space-y-1 pl-6">
-              <Link href="/admin/setup">
-                <div className={`flex items-center gap-3 h-10 px-4 rounded-xl text-[13px] transition ${tone(isActive('/admin/setup'))}`}>
+              <Link href="/settings">
+                <div className={`flex items-center gap-3 h-10 px-4 rounded-xl text-[13px] transition ${tone(isActive('/settings') || pathname.startsWith('/hr/organization/'))}`}>
                   <MenuIcon label="Settings" name="settings" className="w-4 h-4" />
                   Settings
                 </div>

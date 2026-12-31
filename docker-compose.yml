@@ -4,9 +4,12 @@ services:
   # Redis cache
   redis:
     image: redis:7-alpine
-    container_name: hrms-redis
+    # 6380 and its own name, so it does not clash with a Redis from another project on 6379.
+    # Reachable from this computer only: it holds staff names and punch times and has no password.
+    container_name: hrmss-redis
+    restart: unless-stopped
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6380:6379"
     volumes:
       - redis_data:/data
     command: redis-server --appendonly yes

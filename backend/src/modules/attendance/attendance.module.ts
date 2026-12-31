@@ -1,10 +1,13 @@
 import { Module } from '@nestjs/common';
 import { PrismaModule } from '@/common/database/prisma.module';
+import { HolidayModule } from '../holiday/holiday.module';
 import { AttendanceDeviceService } from './attendance-device.service';
 import { AttendanceDeviceController } from './attendance-device.controller';
 import { AttendanceEnrollmentService } from './attendance-enrollment.service';
 import { AttendanceEnrollmentController } from './attendance-enrollment.controller';
 import { ConnectorService } from './connector/connector.service';
+import { AttendanceDailyController } from './attendance-daily.controller';
+import { AttendanceDailyService } from './attendance-daily.service';
 import { DevicePushController } from './push/device-push.controller';
 import { DevicePushService } from './push/device-push.service';
 import { ConnectorSyncService } from './connector/connector-sync.service';
@@ -13,15 +16,16 @@ import { ConnectorAdminController } from './connector/connector-admin.controller
 import { ConnectorPublicController } from './connector/connector-public.controller';
 
 @Module({
-  imports: [PrismaModule],
+  imports: [PrismaModule, HolidayModule],
   controllers: [
     AttendanceDeviceController,
     AttendanceEnrollmentController,
     ConnectorAdminController,
     ConnectorPublicController,
     DevicePushController,
+    AttendanceDailyController,
   ],
-  providers: [AttendanceDeviceService, AttendanceEnrollmentService, ConnectorService, ConnectorReleasesService, ConnectorSyncService, DevicePushService],
+  providers: [AttendanceDeviceService, AttendanceEnrollmentService, ConnectorService, ConnectorReleasesService, ConnectorSyncService, DevicePushService, AttendanceDailyService],
   exports: [AttendanceDeviceService, AttendanceEnrollmentService],
 })
 export class AttendanceModule {}

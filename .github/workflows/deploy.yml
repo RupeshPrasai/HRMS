@@ -1,0 +1,180 @@
+name: Build and Deploy to VPS
+
+# Single-environment (prod) deploy. Push to main or run manually. See deploy/README.md for secrets.
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch or SHA to deploy (empty = current workflow ref)"
+        required: false
+        type: string
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false # a half-finished deploy must not be cut off
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.meta.outputs.sha }}
+      registry_url: ${{ steps.meta.outputs.registry_url }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - name: Check secrets and collect build metadata
+        id: meta
+        env:
+          REGISTRY_URL: ${{ secrets.REGISTRY_URL }}
+          REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+          API_PUBLIC_URL: ${{ secrets.API_PUBLIC_URL }}
+        run: |
+          set -euo pipefail
+          for key in REGISTRY_URL REGISTRY_USERNAME REGISTRY_PASSWORD API_PUBLIC_URL; do
+            [ -n "${!key}" ] || { echo "::error::Missing secret $key (see deploy/README.md)"; exit 1; }
+          done
+          # Docker tags need the host only.
+          HOST="${REGISTRY_URL#https://}"; HOST="${HOST#http://}"; HOST="${HOST%%/*}"
+          echo "registry_url=$HOST" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "version=$(node -p "require('./frontend/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to private Docker registry
+        env:
+          REGISTRY: ${{ steps.meta.outputs.registry_url }}
+          REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+        run: echo "$REGISTRY_PASSWORD" | docker login "$REGISTRY" -u "$REGISTRY_USERNAME" --password-stdin
+
+      - name: Build and push images
+        env:
+          REGISTRY: ${{ steps.meta.outputs.registry_url }}
+          SHA: ${{ steps.meta.outputs.sha }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          API_PUBLIC_URL: ${{ secrets.API_PUBLIC_URL }}
+        run: |
+          set -euo pipefail
+          docker build -t "$REGISTRY/hrms-api:$SHA" backend
+          docker build -t "$REGISTRY/hrms-web:$SHA" --build-arg NEXT_PUBLIC_API_URL="${API_PUBLIC_URL%/}" frontend
+          for image in hrms-api hrms-web; do
+            for tag in prod latest "v$VERSION"; do
+              docker tag "$REGISTRY/$image:$SHA" "$REGISTRY/$image:$tag"
+              docker push "$REGISTRY/$image:$tag"
+            done
+            docker push "$REGISTRY/$image:$SHA"
+          done
+
+  deploy:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      JWT_SECRET: ${{ secrets.JWT_SECRET }}
+      ATTENDANCE_SECRET_KEY: ${{ secrets.ATTENDANCE_SECRET_KEY }}
+      APP_PUBLIC_URL: ${{ secrets.APP_PUBLIC_URL }}
+      REDIS_HOST: ${{ secrets.REDIS_HOST }}
+      REDIS_PORT: ${{ secrets.REDIS_PORT }}
+      REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
+      TRUST_PROXY: ${{ secrets.TRUST_PROXY }}
+      REGISTRY: ${{ needs.build-and-push.outputs.registry_url }}
+      REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
+      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+      SHA: ${{ needs.build-and-push.outputs.sha }}
+    steps:
+      - name: Validate secrets
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          MISSING=()
+          for key in DATABASE_URL JWT_SECRET ATTENDANCE_SECRET_KEY APP_PUBLIC_URL VPS_HOST VPS_USER VPS_SSH_KEY; do
+            [ -n "${!key}" ] || MISSING+=("$key")
+          done
+          if [ ${#MISSING[@]} -gt 0 ]; then
+            echo "::error::Missing required secrets: ${MISSING[*]} (see deploy/README.md)"
+            exit 1
+          fi
+          [ "$(printf '%s' "$ATTENDANCE_SECRET_KEY" | base64 -d | wc -c)" -eq 32 ] \
+            || { echo "::error::ATTENDANCE_SECRET_KEY must be 32 bytes, base64"; exit 1; }
+
+      - name: SSH to VPS and deploy Docker containers
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          # Values travel as environment variables, so characters in passwords are never run as shell.
+          envs: DATABASE_URL,JWT_SECRET,ATTENDANCE_SECRET_KEY,APP_PUBLIC_URL,REDIS_HOST,REDIS_PORT,REDIS_PASSWORD,TRUST_PROXY,REGISTRY,REGISTRY_USERNAME,REGISTRY_PASSWORD,SHA
+          script_stop: true
+          script: |
+            set -euo pipefail
+            umask 077
+            API_NAME="hrms-api-prod"
+            WEB_NAME="hrms-web-prod"
+            API_PORT="3055"
+            WEB_PORT="3056"
+            NETWORK="shared-network"
+            API_ENV="/root/envs/${API_NAME}.env"
+
+            mkdir -p /root/envs /root/hrms/uploads /root/hrms/releases
+            chown -R 1000:1000 /root/hrms
+
+            : > "$API_ENV"
+            put() { printf '%s=%s\n' "$1" "$2" >> "$API_ENV"; }
+            put NODE_ENV production
+            put PORT 4000
+            put DATABASE_URL "$DATABASE_URL"
+            put JWT_SECRET "$JWT_SECRET"
+            put ATTENDANCE_SECRET_KEY "$ATTENDANCE_SECRET_KEY"
+            put CORS_ORIGIN "${APP_PUBLIC_URL%/}"
+            put REDIS_HOST "${REDIS_HOST:-}"
+            put REDIS_PORT "${REDIS_PORT:-6379}"
+            put REDIS_PASSWORD "${REDIS_PASSWORD:-}"
+            # The API port is only reachable through the server's reverse proxy, so its headers can be trusted.
+            put TRUST_PROXY "${TRUST_PROXY:-1}"
+
+            printf '%s' "$REGISTRY_PASSWORD" | docker login "$REGISTRY" -u "$REGISTRY_USERNAME" --password-stdin
+            docker pull "$REGISTRY/hrms-api:${SHA}"
+            docker pull "$REGISTRY/hrms-web:${SHA}"
+            docker network inspect "$NETWORK" >/dev/null 2>&1 || docker network create "$NETWORK"
+
+            # Update the database while the old containers still run. Prisma refuses changes that would
+            # lose data; that stops the deploy here and leaves the running version in place.
+            once() { docker run --rm --env-file "$API_ENV" --network "$NETWORK" --add-host=host.docker.internal:host-gateway "$REGISTRY/hrms-api:${SHA}" "$@"; }
+            once prisma db push --skip-generate --schema=./prisma/schema.prisma
+            once node seed/seed-add-employee-form.js
+
+            docker stop "$API_NAME" "$WEB_NAME" 2>/dev/null || true
+            docker rm "$API_NAME" "$WEB_NAME" 2>/dev/null || true
+
+            docker run -d \
+              --name "$API_NAME" \
+              --network "$NETWORK" \
+              --restart unless-stopped \
+              --add-host=host.docker.internal:host-gateway \
+              --env-file "$API_ENV" \
+              -v /root/hrms/uploads:/app/uploads \
+              -v /root/hrms/releases:/app/releases/connector \
+              -p "127.0.0.1:${API_PORT}:4000" \
+              "$REGISTRY/hrms-api:${SHA}"
+
+            docker run -d \
+              --name "$WEB_NAME" \
+              --network "$NETWORK" \
+              --restart unless-stopped \
+              -p "127.0.0.1:${WEB_PORT}:3000" \
+              "$REGISTRY/hrms-web:${SHA}"
+
+            sleep 15
+            curl -fsS -o /dev/null "http://127.0.0.1:${API_PORT}/api/docs" || { docker logs --tail 50 "$API_NAME"; exit 1; }
+            curl -fsS -o /dev/null "http://127.0.0.1:${WEB_PORT}/auth/login" || { docker logs --tail 50 "$WEB_NAME"; exit 1; }

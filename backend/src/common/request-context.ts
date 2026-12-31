@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'async_hooks';
 import type { AuthUser } from './auth/auth-user';
 import type { AccessScope } from './auth/access-scope';
+import type { CacheTag } from './cache/cache';
 
 export interface AuditEntry {
   entity_type: string;
@@ -18,6 +19,8 @@ export interface RequestStore {
   userAgent?: string;
   /** Audit rows of writes made inside a transaction, saved after the request succeeds. */
   pendingAudit: AuditEntry[];
+  /** Cache tags of writes made inside a transaction, cleared once it has committed. */
+  pendingCache?: Set<CacheTag>;
 }
 
 export const requestContext = new AsyncLocalStorage<RequestStore>();

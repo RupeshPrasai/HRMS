@@ -133,7 +133,7 @@ function CompanyCard({
 
       <div className="mt-2 flex items-center gap-4 text-sm font-semibold">
         <Link
-          href={`/hr/organization/${orgId}/company/${company.id}?embedded=true`}
+          href={`/hr/organization/${orgId}/company/${company.id}`}
           className="text-indigo-600 hover:text-indigo-700"
         >
           View Details →

@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { createHash, randomBytes } from 'crypto';
 import { PrismaService } from '@/common/database/prisma.service';
+import { cached } from '@/common/cache/cache';
 import { CreateConnectorTokenDto, HeartbeatDto, RegisterConnectorDto } from './dto';
 
 /** A registration token is valid for this long, and only once. */
@@ -57,15 +58,18 @@ export class ConnectorService {
   }
 
   async findAll(companyId?: string) {
-    const rows = await this.prisma.localConnector.findMany({
-      where: companyId ? { company_id: companyId } : undefined,
-      select: PUBLIC_FIELDS,
-      orderBy: [{ company_id: 'asc' }, { name: 'asc' }],
-    });
+    // The rows are cached; "online" depends on the clock, so it is worked out on every request.
+    const rows = await cached('connectors', { companyId }, ['connectors', 'connector-status', 'org'], () =>
+      this.prisma.localConnector.findMany({
+        where: companyId ? { company_id: companyId } : undefined,
+        select: PUBLIC_FIELDS,
+        orderBy: [{ company_id: 'asc' }, { name: 'asc' }],
+      }),
+    );
     const staleBefore = Date.now() - HEARTBEAT_STALE_MINUTES * 60 * 1000;
     return rows.map((c) => ({
       ...c,
-      online: c.status === 'ACTIVE' && !!c.last_heartbeat_at && c.last_heartbeat_at.getTime() >= staleBefore,
+      online: c.status === 'ACTIVE' && !!c.last_heartbeat_at && new Date(c.last_heartbeat_at).getTime() >= staleBefore,
     }));
   }
 

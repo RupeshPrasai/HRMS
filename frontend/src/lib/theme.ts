@@ -172,8 +172,7 @@ export function applyField(key: string) {
 
 /**
  * Inline script run before first paint so the saved colours never flash.
- * It also re-applies them when they change in another frame or tab
- * (the setup screen shows this page inside an iframe).
+ * It also re-applies them when they change in another tab.
  */
 export function themeBootScript(): string {
   const map = (keys: object, fn: (k: string) => Record<string, string>) =>

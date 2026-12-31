@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import { apiClient, getErrorMessage } from '@/lib/api';
 import { Access, LevelType, addLevel, levelTitle, loadLevels, updateLevel } from '@/lib/accessLevels';
 import { useStepIcons } from '@/lib/stepIcons';
@@ -137,8 +137,6 @@ export default function AccessLevelWizard({ type: newType, levelId }: { type?: L
   const [type, setType] = useState<LevelType>(newType ?? 'employee');
   const [missing, setMissing] = useState(false);
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const qs = searchParams.get('embedded') === 'true' ? '?embedded=true' : '';
   const title = levelTitle(type);
   const text = TYPE_TEXT[type];
 
@@ -203,7 +201,7 @@ export default function AccessLevelWizard({ type: newType, levelId }: { type?: L
     });
 
   const back = () =>
-    router.push(editing ? `/settings/access-level?level=${levelId}${qs ? '&embedded=true' : ''}` : `/settings/access-level${qs}`);
+    router.push(editing ? `/settings/access-level?level=${levelId}` : '/settings/access-level');
 
   const save = () => {
     const saved: Record<string, Access> = {};
@@ -215,14 +213,14 @@ export default function AccessLevelWizard({ type: newType, levelId }: { type?: L
     if (id === undefined) id = addLevel({ type, ...values }).id;
     else updateLevel(id, values);
     // Open the level's own page.
-    router.push(`/settings/access-level?level=${id}${qs ? '&embedded=true' : ''}`);
+    router.push(`/settings/access-level?level=${id}`);
   };
 
   if (missing) {
     return (
       <div className="space-y-3 text-sm text-gray-600">
         <p>This access level no longer exists.</p>
-        <Link href={`/settings/access-level${qs}`} className="header-text hover:underline">
+        <Link href="/settings/access-level" className="header-text hover:underline">
           Back to Access Levels
         </Link>
       </div>
@@ -231,7 +229,7 @@ export default function AccessLevelWizard({ type: newType, levelId }: { type?: L
 
   return (
     <div className="space-y-4">
-      <Link href={`/settings/access-level${qs}`} className="inline-flex items-center gap-1 text-sm text-gray-600 hover:text-gray-900">
+      <Link href="/settings/access-level" className="inline-flex items-center gap-1 text-sm text-gray-600 hover:text-gray-900">
         <span>‹</span> Access Levels
       </Link>
 

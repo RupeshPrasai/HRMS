@@ -1,5 +1,7 @@
 import { ForbiddenException, Logger } from '@nestjs/common';
 import type { Prisma, PrismaClient } from '@prisma/client';
+import { invalidate } from '../cache/cache';
+import { ROUTINE_KEYS, tagsForWrite } from '../cache/invalidation';
 import type { AccessScope } from '../auth/access-scope';
 import { AuditEntry, RequestStore, requestContext } from '../request-context';
 
@@ -95,6 +97,7 @@ const RULES: Partial<Record<Prisma.ModelName, ModelRule>> = {
   FamilyMember: employeeChild,
   EmployeeAssignment: employeeChild,
   // Attendance: device data belongs to one company; enrollments follow the employee they belong to.
+  Holiday: companyOwned,
   AttendanceDevice: companyOwned,
   AttendancePunch: companyOwned,
   DeviceSyncLog: companyOwned,
@@ -147,11 +150,6 @@ const NOT_AUDITED = ['AttendancePunch', 'DeviceSyncLog', 'AuditLog', 'RefreshTok
 const SECRET_KEYS = ['password_hash', 'token_hash', 'credential_hash'];
 /** A login stamping last_login is not a change anyone needs to review. */
 const IGNORED_ONLY_KEYS = ['last_login'];
-/** Routine check-ins from connectors and devices, ignored for these records only. */
-const ROUTINE_KEYS: Record<string, string[]> = {
-  LocalConnector: ['last_heartbeat_at', 'last_ip', 'version', 'machine_name'],
-  AttendanceDevice: ['last_connected_at', 'last_sync_at', 'punch_checkpoint', 'failed_runs'],
-};
 
 export const toJson = (value: unknown): string | null =>
   value == null
@@ -180,6 +178,19 @@ export async function saveAudit(client: PrismaClient, store: RequestStore | unde
 }
 
 export function registerDataHooks(client: PrismaClient) {
+  // Cache invalidation, after the write has reached the database. Inside a transaction the change
+  // is not visible to others yet, so it waits until the request has finished (see http.ts).
+  client.$use(async (params, next) => {
+    const result = await next(params);
+    const tags = tagsForWrite(params.model, params.action, params.args?.data);
+    const store = requestContext.getStore();
+    if (tags.length) {
+      if (params.runInTransaction && store) tags.forEach((tag) => (store.pendingCache ??= new Set()).add(tag));
+      else await invalidate(tags);
+    }
+    return result;
+  });
+
   client.$use(async (params, next) => {
     const store = requestContext.getStore();
     if (params.model && store?.scope) applyScope(params, store.scope);

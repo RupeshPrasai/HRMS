@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '@/common/database/prisma.service';
+import { cached } from '@/common/cache/cache';
 import { sealSecret } from '@/common/crypto/secret-box';
 import { isValidIpList } from './push/allowed-ips';
 import { CreateAttendanceDeviceDto, UpdateAttendanceDeviceDto } from './dto';
@@ -30,21 +31,25 @@ export class AttendanceDeviceService {
   constructor(private prisma: PrismaService) {}
 
   async findAll(companyId?: string) {
-    const devices = await this.prisma.attendanceDevice.findMany({
-      where: companyId ? { company_id: companyId } : undefined,
-      orderBy: [{ company_id: 'asc' }, { name: 'asc' }],
-      include: { location: { select: { id: true, name: true } } },
+    return cached('devices', { companyId }, ['devices', 'device-status', 'org'], async () => {
+      const devices = await this.prisma.attendanceDevice.findMany({
+        where: companyId ? { company_id: companyId } : undefined,
+        orderBy: [{ company_id: 'asc' }, { name: 'asc' }],
+        include: { location: { select: { id: true, name: true } } },
+      });
+      return devices.map(publicDevice);
     });
-    return devices.map(publicDevice);
   }
 
   async findOne(id: string) {
-    const device = await this.prisma.attendanceDevice.findUnique({
-      where: { id },
-      include: { location: { select: { id: true, name: true } } },
+    return cached('device', { id }, ['devices', 'device-status', 'org'], async () => {
+      const device = await this.prisma.attendanceDevice.findUnique({
+        where: { id },
+        include: { location: { select: { id: true, name: true } } },
+      });
+      if (!device) throw new NotFoundException('Device not found');
+      return publicDevice(device);
     });
-    if (!device) throw new NotFoundException('Device not found');
-    return publicDevice(device);
   }
 
   /** A device's branch must belong to the device's own company. */
@@ -86,7 +91,6 @@ export class AttendanceDeviceService {
     const current = await this.prisma.attendanceDevice.findUnique({ where: { id }, select: { company_id: true, serial_number: true, push_allowed_ips: true } });
     if (!current) throw new NotFoundException('Device not found');
     await this.assertBranch(current.company_id, dto.location_id);
-    await this.findOne(id);
     assertPush(dto.push_allowed_ips ?? current.push_allowed_ips, dto.serial_number ?? current.serial_number);
     const connectionChanged = dto.ip_address !== undefined || dto.port !== undefined || dto.comm_key !== undefined;
     const device = await this.prisma.attendanceDevice.update({

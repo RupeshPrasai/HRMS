@@ -323,6 +323,47 @@ class ApiClient {
     return this.client.patch(`/attendance/devices/${id}`, data);
   }
 
+  async getHolidays(companyId: string, year: number) {
+    return this.client.get('/holidays', { params: { companyId, year } });
+  }
+
+  async addHolidays(companyId: string, holidays: object[]) {
+    // The API takes 200 at a time; several countries can be more than that.
+    const total = { added: 0, skipped: 0 };
+    for (let i = 0; i < holidays.length; i += 200) {
+      const { data } = await this.client.post('/holidays', { company_id: companyId, holidays: holidays.slice(i, i + 200) });
+      total.added += data.added;
+      total.skipped += data.skipped;
+    }
+    return { data: total };
+  }
+
+  async updateHoliday(id: string, data: object) {
+    // Target names are for display; the API takes type and id.
+    const { targets, ...rest } = data as { targets?: { type: string; target_id: string }[] };
+    return this.client.patch(`/holidays/${id}`, { ...rest, targets: targets?.map(({ type, target_id }) => ({ type, target_id })) });
+  }
+
+  async removeHoliday(id: string) {
+    return this.client.delete(`/holidays/${id}`);
+  }
+
+  async getAttendanceDay(companyId: string, date: string) {
+    return this.client.get('/attendance/daily', { params: { companyId, date } });
+  }
+
+  async getEnrollmentOverview(companyId: string) {
+    return this.client.get('/attendance/enrollments/overview', { params: { companyId } });
+  }
+
+  async createEnrollment(data: { employee_id: string; device_pin: string; start_date: string }) {
+    return this.client.post('/attendance/enrollments', data);
+  }
+
+  async removeEnrollment(id: string) {
+    return this.client.delete(`/attendance/enrollments/${id}`);
+  }
+
   async getConnectorReleases() {
     return this.client.get('/attendance/connectors/releases');
   }

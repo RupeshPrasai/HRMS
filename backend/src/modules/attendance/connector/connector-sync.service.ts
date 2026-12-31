@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { PrismaService } from '@/common/database/prisma.service';
+import { cached } from '@/common/cache/cache';
 import { openSecret, sealSecret } from '@/common/crypto/secret-box';
 import { hashSecret } from './connector.service';
 import { ConnectorDeviceDto, SyncDto } from './dto/sync.dto';
@@ -38,10 +39,12 @@ export class ConnectorSyncService {
   /** The comm key is included because the connector needs it to log in to the device. */
   async devices(credential: string) {
     const connector = await this.authenticate(credential);
-    const devices = await this.prisma.attendanceDevice.findMany({
-      where: { ...this.scopeOf(connector), is_active: true },
-      orderBy: { name: 'asc' },
-    });
+    // Who is asking is always checked in the database. The cached rows hold the comm key sealed;
+    // it is opened only for the reply.
+    const where = { ...this.scopeOf(connector), is_active: true };
+    const devices = await cached('connector-devices', where, ['devices'], () =>
+      this.prisma.attendanceDevice.findMany({ where, orderBy: { name: 'asc' } }),
+    );
     return devices.map((d) => ({
       id: d.id,
       name: d.name,

@@ -13,7 +13,7 @@ export default function JobFamiliesPage() {
   const router = useRouter();
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const isHydrated = useAuthStore((state) => state.isHydrated);
-  const [jobFamilies, setJobFamilies] = useState([]);
+  const [jobFamilies, setJobFamilies] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);

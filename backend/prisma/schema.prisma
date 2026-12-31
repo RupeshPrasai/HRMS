@@ -116,6 +116,7 @@ model Company {
   positions         Position[]
   organization_trees OrganizationTree[]
   attendance_devices AttendanceDevice[]
+  holidays          Holiday[]
   attendance_enrollments AttendanceEnrollment[]
   attendance_punches AttendancePunch[]
   device_sync_logs DeviceSyncLog[]
@@ -1291,4 +1292,37 @@ model LocalConnector {
 
   @@index([company_id])
   @@map("local_connectors")
+}
+
+// Company holidays. Time & Attendance reads them and never writes them.
+model Holiday {
+  id             String    @id @default(cuid())
+  company_id     String
+  name           String
+  start_date     DateTime
+  end_date       DateTime  // same as start_date for one day
+  repeats_yearly Boolean   @default(false) // fixed-date, one-day holidays only
+  source         String    @default("custom") // custom, standard, import
+  country_code   String?
+  created_by     String?
+  created_at     DateTime  @default(now())
+  updated_at     DateTime  @updatedAt
+  removed_at     DateTime? // removed holidays stay for history
+
+  company Company         @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  targets HolidayTarget[]
+
+  @@index([company_id, start_date])
+}
+
+// Who a holiday applies to. No rows means the whole company.
+model HolidayTarget {
+  id         String @id @default(cuid())
+  holiday_id String
+  type       String // location, department, employee
+  target_id  String
+
+  holiday Holiday @relation(fields: [holiday_id], references: [id], onDelete: Cascade)
+
+  @@unique([holiday_id, type, target_id])
 }
