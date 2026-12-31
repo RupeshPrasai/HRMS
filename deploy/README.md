@@ -38,6 +38,10 @@ be reachable from the server as well as from browsers. If every sign-in bounces 
 **Right after the first deploy, create the first account.** While there are no users, anyone who reaches the
 API can register, and that first account becomes the administrator.
 
+**A user with no access after being added directly to the database?** Restart the API, or run
+`docker exec hrms-api-prod node dist/scripts/seed-roles.js`. It adds missing roles and permissions, deletes
+nothing, and makes the oldest account not linked to an employee the administrator if there is none.
+
 ## Reverse proxy (nginx)
 
 ```nginx

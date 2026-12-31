@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client';
+import { BootstrapService } from '../src/common/auth/bootstrap.service';
 import { hash } from 'bcryptjs';
 
 const prisma = new PrismaClient();
@@ -521,6 +522,8 @@ async function main() {
       },
     });
     console.log('✅ Demo user created');
+    // Roles and permissions; this makes the demo user the administrator.
+    await new BootstrapService(prisma as any).onApplicationBootstrap();
     console.log('   Username: admin');
     console.log('   Password: password123');
 
