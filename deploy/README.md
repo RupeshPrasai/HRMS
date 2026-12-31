@@ -18,7 +18,7 @@ build images → private registry → SSH + `docker run`.
 |--------|----------|-------|
 | `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY` | yes | Deploy over SSH. Paths assume writable `/root` |
 | `REGISTRY_URL`, `REGISTRY_USERNAME`, `REGISTRY_PASSWORD` | yes | Private Docker registry |
-| `DATABASE_URL` | yes | `postgresql://user:password@host.docker.internal:5432/hrms_db`. PostgreSQL must accept connections from Docker |
+| `DATABASE_URL` | yes | `postgresql://user:password@postgres:5432/hrms_db`. `postgres` is the database container on the `postgres_default` network, which the deploy joins (`DB_NETWORK` in `deploy.yml`) |
 | `JWT_SECRET` | yes | Long random value: `openssl rand -base64 48` |
 | `ATTENDANCE_SECRET_KEY` | yes | `openssl rand -base64 32`. **Keep a copy.** If it changes, saved device comm keys can no longer be read |
 | `APP_PUBLIC_URL` | yes | Web address, e.g. `https://hrms.example.com` (the API accepts browser calls from it) |
