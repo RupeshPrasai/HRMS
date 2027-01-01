@@ -145,6 +145,7 @@ export class ShiftTemplateService {
       left_early_minutes: dto.left_early_minutes ?? null,
       stayed_late_minutes: dto.stayed_late_minutes ?? null,
       is_active: dto.is_active ?? true,
+      color: dto.color || null,
     };
   }
 

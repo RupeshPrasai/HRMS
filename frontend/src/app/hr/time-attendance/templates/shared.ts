@@ -23,6 +23,7 @@ export interface Template {
   left_early_minutes: number | null;
   stayed_late_minutes: number | null;
   is_active: boolean;
+  color: string | null;
   breaks: TemplateBreak[];
   summary: ShiftSummary;
 }

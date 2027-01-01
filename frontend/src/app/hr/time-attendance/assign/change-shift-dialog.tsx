@@ -6,9 +6,6 @@ import { addDays, ShiftOption, todayText, WEEKDAYS } from '@/lib/shifts';
 import DatePicker from '@/components/DatePicker';
 import SearchableSelect from '@/components/SearchableSelect';
 
-const OFF = 'off';
-const NORMAL = 'normal';
-
 const input = 'w-full px-3 py-2 border border-gray-300 rounded-md bg-white text-sm';
 const label = 'block text-sm font-medium text-gray-700 mb-1';
 const choice = (on: boolean) =>
@@ -17,21 +14,17 @@ const choice = (on: boolean) =>
 interface Props {
   companyId: string;
   people: { id: string; name: string }[];
-  /** The day clicked, which the dates start from. */
-  date: string;
   onClose: () => void;
   /** Runs after any change, even one that only worked for some people. */
   onSaved: () => void;
 }
 
-/** Changes the shift of the chosen people, for some days or from a date onwards. */
-export default function ChangeShiftDialog({ companyId, people, date, onClose, onSaved }: Props) {
+/** Gives the chosen people their own shift from a date onwards. */
+export default function ChangeShiftDialog({ companyId, people, onClose, onSaved }: Props) {
   const tomorrow = addDays(todayText(), 1);
-  const [scope, setScope] = useState<'days' | 'onwards'>('days');
   const [shifts, setShifts] = useState<ShiftOption[]>([]);
   const [shift, setShift] = useState('');
-  const [from, setFrom] = useState(date);
-  const [to, setTo] = useState(date);
+  const [from, setFrom] = useState(tomorrow); // today's shift is already set
   const [weekdays, setWeekdays] = useState([0, 1, 2, 3, 4, 5]);
   const [holidays, setHolidays] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -44,88 +37,46 @@ export default function ChangeShiftDialog({ companyId, people, date, onClose, on
       .catch((err) => setError(getErrorMessage(err, 'Failed to load shifts')));
   }, [companyId]);
 
-  const choose = (next: 'days' | 'onwards') => {
-    setScope(next);
-    setError('');
-    // An ongoing change starts tomorrow at the earliest; today's shift is already set.
-    if (next === 'onwards') {
-      if (from < tomorrow) setFrom(tomorrow);
-      if (shift === OFF || shift === NORMAL) setShift('');
-    } else if (to < from) setTo(from);
-  };
-
   const save = async (e: FormEvent) => {
     e.preventDefault();
     if (!shift) return setError('Choose a shift.');
-    if (scope === 'onwards' && !weekdays.length) return setError('Choose the working days.');
+    if (!weekdays.length) return setError('Choose the working days.');
     setSaving(true);
     setError('');
-    try {
-      if (scope === 'days') {
-        await apiClient.setScheduleDays({
+    // Each person gets their own assignment, which overrides the company or department one.
+    const failed: string[] = [];
+    for (const person of people) {
+      try {
+        await apiClient.createShiftAssignment({
           company_id: companyId,
-          employee_ids: people.map((p) => p.id),
-          from,
-          to,
-          template_id: shift === OFF || shift === NORMAL ? null : shift,
-          reset: shift === NORMAL,
+          target_type: 'EMPLOYEE',
+          target_id: person.id,
+          template_id: shift,
+          rotation_id: null,
+          weekdays,
+          anchor_day: 1,
+          works_on_holidays: holidays,
+          start_date: from,
+          end_date: null,
         });
-      } else {
-        // Each person gets their own assignment, which overrides the company or department one.
-        const failed: string[] = [];
-        for (const person of people) {
-          try {
-            await apiClient.createShiftAssignment({
-              company_id: companyId,
-              target_type: 'EMPLOYEE',
-              target_id: person.id,
-              template_id: shift,
-              rotation_id: null,
-              weekdays,
-              anchor_day: 1,
-              works_on_holidays: holidays,
-              start_date: from,
-              end_date: null,
-            });
-          } catch (err) {
-            failed.push(`${person.name}: ${getErrorMessage(err, 'Could not change the shift')}`);
-          }
-        }
-        if (failed.length) {
-          onSaved();
-          setError(failed.join(' '));
-          setSaving(false);
-          return;
-        }
+      } catch (err) {
+        failed.push(`${person.name}: ${getErrorMessage(err, 'Could not change the shift')}`);
       }
-      onSaved();
-      onClose();
-    } catch (err) {
-      setError(getErrorMessage(err, 'Could not change the shift'));
-      setSaving(false);
     }
+    onSaved();
+    if (!failed.length) return onClose();
+    setError(failed.join(' '));
+    setSaving(false);
   };
 
-  const options = [
-    ...shifts.map((s) => ({ value: s.id, label: `${s.name} (${s.start_time}–${s.end_time})` })),
-    ...(scope === 'days' ? [{ value: OFF, label: 'Day off' }, { value: NORMAL, label: 'Back to the normal shift' }] : []),
-  ];
+  const options = shifts.map((s) => ({ value: s.id, label: `${s.name} (${s.start_time}–${s.end_time})` }));
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onKeyDown={(e) => e.key === 'Escape' && onClose()}>
-      <form onSubmit={save} role="dialog" aria-modal="true" aria-label="Change shift" className="w-full max-w-lg rounded-xl bg-white p-6 space-y-4 shadow-xl">
+      <form onSubmit={save} role="dialog" aria-modal="true" aria-label="Change from a date onwards" className="w-full max-w-lg rounded-xl bg-white p-6 space-y-4 shadow-xl">
         <div>
-          <h3 className="text-lg font-bold text-gray-900">Change shift</h3>
+          <h3 className="text-lg font-bold text-gray-900">Change from a date onwards</h3>
           <p className="text-sm text-gray-600">{people.length === 1 ? people[0].name : `${people.length} people`}</p>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          <button type="button" autoFocus aria-pressed={scope === 'days'} className={choice(scope === 'days')} onClick={() => choose('days')}>
-            Just these days
-          </button>
-          <button type="button" aria-pressed={scope === 'onwards'} className={choice(scope === 'onwards')} onClick={() => choose('onwards')}>
-            From a date onwards
-          </button>
         </div>
 
         <div>
@@ -133,55 +84,30 @@ export default function ChangeShiftDialog({ companyId, people, date, onClose, on
           <SearchableSelect ariaLabel="Shift" className={input} value={shift} onChange={setShift} options={options} />
         </div>
 
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <span className={label}>From</span>
-            <DatePicker
-              value={from}
-              min={scope === 'days' ? todayText() : tomorrow}
-              onChange={(iso) => {
-                if (!iso) return;
-                setFrom(iso);
-                if (to < iso) setTo(iso);
-              }}
-              className={input}
-            />
-          </div>
-          {scope === 'days' && (
-            <div>
-              <span className={label}>To</span>
-              <DatePicker value={to} min={from} onChange={(iso) => setTo(iso || from)} className={input} />
-            </div>
-          )}
+        <div>
+          <span className={label}>From</span>
+          <DatePicker value={from} min={tomorrow} onChange={(iso) => iso && setFrom(iso)} className={input} />
         </div>
 
-        {scope === 'onwards' && (
-          <>
-            <div>
-              <span className={label}>Working days</span>
-              <div className="flex flex-wrap gap-1.5">
-                {WEEKDAYS.map((name, i) => {
-                  const on = weekdays.includes(i);
-                  return (
-                    <button key={name} type="button" aria-pressed={on} className={`${choice(on)} !px-3`} onClick={() => setWeekdays(on ? weekdays.filter((d) => d !== i) : [...weekdays, i])}>
-                      {name}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-            <label className="flex items-center gap-2 text-sm text-gray-900">
-              <input type="checkbox" className="w-4 h-4 accent-indigo-600" checked={holidays} onChange={(e) => setHolidays(e.target.checked)} />
-              Works on holidays
-            </label>
-          </>
-        )}
+        <div>
+          <span className={label}>Working days</span>
+          <div className="flex flex-wrap gap-1.5">
+            {WEEKDAYS.map((name, i) => {
+              const on = weekdays.includes(i);
+              return (
+                <button key={name} type="button" aria-pressed={on} className={`${choice(on)} !px-3`} onClick={() => setWeekdays(on ? weekdays.filter((d) => d !== i) : [...weekdays, i])}>
+                  {name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <label className="flex items-center gap-2 text-sm text-gray-900">
+          <input type="checkbox" className="w-4 h-4 accent-indigo-600" checked={holidays} onChange={(e) => setHolidays(e.target.checked)} />
+          Works on holidays
+        </label>
 
-        <p className="text-xs text-gray-500">
-          {scope === 'days'
-            ? 'Applies to every day in the range, including weekends and holidays. Later assignment changes leave these days alone.'
-            : 'Each person gets their own assignment from this date. Days already changed by hand stay as they are.'}
-        </p>
+        <p className="text-xs text-gray-500">Each person gets their own assignment from this date. Days already changed by hand stay as they are.</p>
 
         {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
 

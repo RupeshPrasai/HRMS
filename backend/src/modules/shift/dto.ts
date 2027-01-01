@@ -72,20 +72,23 @@ export class ShiftTemplateDto {
   @IsOptional() @IsInt() @Min(0) @Max(240) left_early_minutes?: number | null;
   @IsOptional() @IsInt() @Min(0) @Max(240) stayed_late_minutes?: number | null;
   @IsOptional() @IsBoolean() is_active?: boolean;
+  @IsOptional() @Matches(/^#[0-9a-fA-F]{6}$/) color?: string | null;
 }
 
 export class ShiftStatusDto {
   @IsBoolean() is_active: boolean;
 }
 
-/** A hand change to particular days: a shift, a day off (no template), or back to normal. */
+/** One person's day set by hand: a shift, or a day off (no template). */
+export class ScheduleCellDto {
+  @IsString() @IsNotEmpty() employee_id: string;
+  @IsString() @IsNotEmpty() date: string;
+  @IsOptional() @IsString() template_id?: string | null;
+}
+
 export class ScheduleDaysDto {
   @IsString() @IsNotEmpty() company_id: string;
-  @IsArray() @ArrayMaxSize(500) @IsString({ each: true }) employee_ids: string[];
-  @IsString() @IsNotEmpty() from: string;
-  @IsString() @IsNotEmpty() to: string;
-  @IsOptional() @IsString() template_id?: string | null;
-  @IsOptional() @IsBoolean() reset?: boolean;
+  @IsArray() @ArrayMaxSize(1000) @ValidateNested({ each: true }) @Type(() => ScheduleCellDto) cells: ScheduleCellDto[];
 }
 
 export class RotationDto {

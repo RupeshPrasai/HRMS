@@ -118,45 +118,35 @@ export class ScheduleService implements OnModuleInit, OnApplicationBootstrap, On
 
   /**
    * Sets particular days by hand. These are marked as changed, so generating from assignments
-   * leaves them alone until they are put back to normal. Past days cannot be changed.
+   * leaves them alone. Past days cannot be changed.
    */
   async setDays(dto: ScheduleDaysDto) {
-    const { company_id, from, to } = dto;
-    if (!isDay(from) || !isDay(to) || to < from) throw new BadRequestException('Enter valid dates.');
-    if (from < today()) throw new BadRequestException('Past days cannot be changed.');
-    if (to > addDays(from, HORIZON_DAYS - 1)) throw new BadRequestException(`Change at most ${HORIZON_DAYS} days at once.`);
+    const { company_id } = dto;
+    // The last change wins if a day is listed twice.
+    const cells = [...new Map(dto.cells.map((c) => [`${c.employee_id}|${c.date}`, c])).values()];
+    if (!cells.length) throw new BadRequestException('Nothing to change.');
+    if (cells.some((c) => !isDay(c.date))) throw new BadRequestException('Enter valid dates.');
+    if (cells.some((c) => c.date < today())) throw new BadRequestException('Past days cannot be changed.');
+    if (cells.some((c) => c.date > addDays(today(), 366))) throw new BadRequestException('Change days within a year from today.');
     const members = new Set((await this.members(company_id)).map((p) => p.id));
-    const ids = [...new Set(dto.employee_ids)];
-    if (!ids.length || ids.some((id) => !members.has(id))) throw new BadRequestException('Choose active employees of this company.');
+    if (cells.some((c) => !members.has(c.employee_id))) throw new BadRequestException('Choose active employees of this company.');
 
-    const where = { company_id, employee_id: { in: ids }, date: { gte: fromDay(from), lte: fromDay(to) } };
-    if (dto.reset) {
-      await this.prisma.scheduledShift.deleteMany({ where: { ...where, changed: true } });
-      await this.regenerate(company_id);
-      return { changed: ids.length };
-    }
+    const wanted = [...new Set(cells.filter((c) => c.template_id).map((c) => c.template_id))];
+    const templates = await this.prisma.shiftTemplate.findMany({
+      where: { id: { in: wanted }, company_id, is_active: true, removed_at: null },
+      include: { breaks: true, break_policy: { include: { rules: true } } },
+    });
+    if (templates.length !== wanted.length) throw new BadRequestException('Shift not found or inactive.');
+    const shifts = new Map(templates.map((t) => [t.id, this.snapshot(t)]));
 
-    let shift = {};
-    if (dto.template_id) {
-      const template = await this.prisma.shiftTemplate.findFirst({
-        where: { id: dto.template_id, company_id, is_active: true, removed_at: null },
-        include: { breaks: true, break_policy: { include: { rules: true } } },
-      });
-      if (!template) throw new BadRequestException('Shift not found or inactive.');
-      shift = this.snapshot(template);
-    }
-
-    const rows = [];
-    for (let day = from; day <= to; day = addDays(day, 1)) {
-      for (const employee_id of ids) {
-        rows.push({ company_id, employee_id, date: fromDay(day), source: 'MANUAL', changed: true, ...shift });
-      }
-    }
+    const key = (c: (typeof cells)[number]) => ({ company_id, employee_id: c.employee_id, date: fromDay(c.date) });
     await this.prisma.$transaction([
-      this.prisma.scheduledShift.deleteMany({ where }),
-      this.prisma.scheduledShift.createMany({ data: rows }),
+      this.prisma.scheduledShift.deleteMany({ where: { company_id, OR: cells.map(key) } }),
+      this.prisma.scheduledShift.createMany({
+        data: cells.map((c) => ({ ...key(c), source: 'MANUAL', changed: true, ...(c.template_id ? shifts.get(c.template_id) : {}) })),
+      }),
     ]);
-    return { changed: ids.length };
+    return { changed: cells.length };
   }
 
   private snapshot(template: any) {
@@ -204,7 +194,7 @@ export class ScheduleService implements OnModuleInit, OnApplicationBootstrap, On
           return {
             date: day,
             holiday: holidays[i].get(p.id) ?? null,
-            shift: s?.template_id ? { name: s.name, start_time: s.start_time, end_time: s.end_time, second_start_time: s.second_start_time, second_end_time: s.second_end_time } : null,
+            shift: s?.template_id ? { template_id: s.template_id, name: s.name, start_time: s.start_time, end_time: s.end_time, second_start_time: s.second_start_time, second_end_time: s.second_end_time } : null,
             off: !!s && !s.template_id,
             source: s?.source ?? null,
             changed: s?.changed ?? false,

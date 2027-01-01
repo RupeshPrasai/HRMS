@@ -9,6 +9,7 @@ import ActionButtons from '@/components/ActionButtons';
 import { ConfirmDialog, useConfirmDialog } from '@/components/ConfirmDialog';
 import DataTable from '@/components/DataTable';
 import Switch from '@/components/Switch';
+import { shiftColour } from '@/lib/shiftColours';
 import { Template, TYPE_LABEL } from './shared';
 
 const LIST = '/hr/time-attendance/templates';
@@ -317,7 +318,10 @@ function ShiftTemplates() {
               className={`flex flex-col rounded-xl border bg-white p-5 ${picked.has(t.id) ? 'border-indigo-600 ring-1 ring-indigo-600' : 'border-gray-200'}`}
             >
               <div className="flex items-start justify-between gap-3">
-                <p className="font-semibold text-indigo-700 truncate">{t.name}</p>
+                <p className="flex items-center gap-2 font-semibold text-indigo-700 min-w-0">
+                  <span aria-hidden className="w-3 h-3 shrink-0 rounded" style={{ backgroundColor: shiftColour(t) }} />
+                  <span className="truncate">{t.name}</span>
+                </p>
                 <input type="checkbox" aria-label={`Select ${t.name}`} checked={picked.has(t.id)} onChange={() => togglePick(t.id)} className="w-5 h-5 shrink-0 accent-indigo-600" />
               </div>
               <p className="mt-1 text-sm text-gray-900">{planned(t)}</p>
@@ -346,7 +350,17 @@ function ShiftTemplates() {
           loading={loading}
           empty={empty}
           columns={[
-            { header: 'Template', sortValue: (t) => t.name, className: 'font-semibold text-gray-900', cell: (t) => t.name },
+            {
+              header: 'Template',
+              sortValue: (t) => t.name,
+              className: 'font-semibold text-gray-900',
+              cell: (t) => (
+                <span className="flex items-center gap-2">
+                  <span aria-hidden className="w-3 h-3 shrink-0 rounded" style={{ backgroundColor: shiftColour(t) }} />
+                  {t.name}
+                </span>
+              ),
+            },
             { header: 'Type', sortValue: typeOf, cell: typeOf },
             { header: 'Planned time', cell: (t) => planned(t) },
             { header: 'Breaks', cell: breaksOf },

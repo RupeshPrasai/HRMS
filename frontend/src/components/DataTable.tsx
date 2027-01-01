@@ -5,6 +5,8 @@ import { PageLoader } from '@/components/PageLoader';
 
 export interface Column<T> {
   header: string;
+  /** Shown in place of the header text. `header` still names the column. */
+  title?: ReactNode;
   cell: (row: T) => ReactNode;
   /** Makes the column sortable: the text it is ordered by. */
   sortValue?: (row: T) => string;
@@ -98,7 +100,7 @@ export default function DataTable<T>({ columns, rows, rowKey, loading, empty, ba
                       {active && (sort.asc ? ' ↑' : ' ↓')}
                     </button>
                   ) : (
-                    c.header
+                    (c.title ?? c.header)
                   )}
                 </th>
               );

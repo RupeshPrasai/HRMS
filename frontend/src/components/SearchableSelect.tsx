@@ -17,10 +17,12 @@ interface Props {
   ariaLabel: string;
   /** Classes for the closed box. */
   className?: string;
+  /** Opens the list above the box, for a box near the bottom of the window. */
+  up?: boolean;
 }
 
 /** A dropdown with a search box. Arrow keys move, Enter chooses, Escape closes. */
-export default function SearchableSelect({ options, value, onChange, placeholder = 'Select…', ariaLabel, className = '' }: Props) {
+export default function SearchableSelect({ options, value, onChange, placeholder = 'Select…', ariaLabel, className = '', up }: Props) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [active, setActive] = useState(0);
@@ -93,7 +95,7 @@ export default function SearchableSelect({ options, value, onChange, placeholder
           onMouseDown={(e) => {
             if (!(e.target as HTMLElement).closest('input')) e.preventDefault();
           }}
-          className="absolute left-0 top-full z-40 mt-1 w-full min-w-[13rem] rounded-lg border border-gray-200 bg-white shadow-lg"
+          className={`absolute left-0 z-40 w-full min-w-[13rem] rounded-lg border border-gray-200 bg-white shadow-lg ${up ? 'bottom-full mb-1' : 'top-full mt-1'}`}
         >
           <div className="border-b border-gray-200 p-2">
             <input

@@ -526,10 +526,49 @@ export function WeekRangePicker({ value, onChange, className = '' }: WeekProps) 
   );
 }
 
-/** A column heading for one day in the chosen calendar, e.g. "Sun, Jan 3" or "Sun, Poush 19". */
-export const dayTitle = (mode: Mode, iso: string) => {
+/** The weekday and day number of a date in the chosen calendar, for a column heading. */
+export const dayParts = (mode: Mode, iso: string) => {
   const date = fromIso(iso);
-  const weekday = WEEKDAYS_LONG[date.getDay()];
   const bs = mode === 'BS' ? isoToBs(iso) : null;
-  return bs ? `${weekday}, ${BS_MONTH_NAMES[bs.month]} ${bs.day}` : `${weekday}, ${AD_MONTHS[date.getMonth()].slice(0, 3)} ${date.getDate()}`;
+  return { weekday: WEEKDAYS_LONG[date.getDay()], day: bs ? bs.day : date.getDate() };
 };
+
+/** The first and last day of the month holding the date, in the chosen calendar. */
+export const monthRange = (mode: Mode, iso: string) => {
+  const bs = mode === 'BS' ? isoToBs(iso) : null;
+  if (bs) {
+    const { year, month } = bs;
+    return { start: toIso(bsToAd({ year, month, day: 1 })), end: toIso(bsToAd({ year, month, day: bsMonthLength(year, month) })) };
+  }
+  const d = fromIso(iso);
+  return { start: toIso(new Date(d.getFullYear(), d.getMonth(), 1)), end: toIso(new Date(d.getFullYear(), d.getMonth() + 1, 0)) };
+};
+
+/** Month and year dropdowns, in the chosen calendar. Gives back the first day of the month. */
+export function MonthPicker({ value, onChange }: { value: string; onChange: (start: string) => void }) {
+  const [mode, setMode] = useCalendarMode();
+  const view = anchorView(mode, value);
+  const first = mode === 'AD' ? AD_MIN_YEAR : BS_FIRST_YEAR;
+  const last = mode === 'AD' ? AD_MAX_YEAR : BS_LAST_YEAR;
+  const pick = (y: number, m: number) => onChange(mode === 'AD' ? toIso(new Date(y, m, 1)) : toIso(bsToAd({ year: y, month: m, day: 1 })));
+  const select = 'px-3 py-2.5 border border-gray-300 rounded-lg bg-white text-sm font-semibold text-gray-900';
+
+  return (
+    <div className="flex items-center gap-2">
+      <select aria-label="Month" value={view.m} onChange={(e) => pick(view.y, Number(e.target.value))} className={select}>
+        {(mode === 'AD' ? AD_MONTHS : BS_MONTH_NAMES).map((name, i) => (
+          <option key={name} value={i}>{name}</option>
+        ))}
+      </select>
+      <select aria-label="Year" value={view.y} onChange={(e) => pick(Number(e.target.value), view.m)} className={select}>
+        {Array.from({ length: last - first + 1 }, (_, i) => first + i).map((y) => (
+          <option key={y} value={y}>{y}</option>
+        ))}
+      </select>
+      <button type="button" onClick={() => setMode(mode === 'AD' ? 'BS' : 'AD')} title={mode === 'AD' ? 'Switch to Nepali calendar (BS)' : 'Switch to English calendar (AD)'} className={`${select} flex items-center gap-2`}>
+        <CalendarFlag mode={mode} className="h-4" />
+        {mode}
+      </button>
+    </div>
+  );
+}

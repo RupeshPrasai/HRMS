@@ -1394,6 +1394,7 @@ model ShiftTemplate {
   late_after_minutes  Int?
   left_early_minutes  Int?
   stayed_late_minutes Int?
+  color               String? // #RRGGBB shown in the roster; empty = picked automatically
   version             Int      @default(1)
   is_active           Boolean  @default(true)
   created_at          DateTime @default(now())

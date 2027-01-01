@@ -10,6 +10,7 @@ import { PageLoader } from '@/components/PageLoader';
 import ActionButtons from '@/components/ActionButtons';
 import DataTable from '@/components/DataTable';
 import SearchableSelect from '@/components/SearchableSelect';
+import { SHIFT_COLOURS } from '@/lib/shiftColours';
 import { Template } from './shared';
 
 const LIST = '/hr/time-attendance/templates';
@@ -36,12 +37,13 @@ interface Form {
   left_early_minutes: string;
   stayed_late_minutes: string;
   is_active: boolean;
+  color: string;
 }
 
 const blankForm = (): Form => ({
   name: '', type: 'FIXED', start_time: '09:00', end_time: '17:00', second_start_time: '13:00', second_end_time: '17:00',
   minHours: '8', break_policy_id: '', breaks: [], early_start_minutes: '', late_after_minutes: '',
-  left_early_minutes: '', stayed_late_minutes: '', is_active: true,
+  left_early_minutes: '', stayed_late_minutes: '', is_active: true, color: '',
 });
 
 const hoursOf = (minutes: number) => String(Math.round((minutes / 60) * 100) / 100);
@@ -62,6 +64,7 @@ const toForm = (t: Template): Form => ({
   left_early_minutes: text(t.left_early_minutes),
   stayed_late_minutes: text(t.stayed_late_minutes),
   is_active: t.is_active,
+  color: t.color ?? '',
 });
 
 const toPayload = (f: Form, companyId: string) => ({
@@ -84,6 +87,7 @@ const toPayload = (f: Form, companyId: string) => ({
   left_early_minutes: toNumber(f.left_early_minutes),
   stayed_late_minutes: toNumber(f.stayed_late_minutes),
   is_active: f.is_active,
+  color: f.color || null,
 });
 
 const input = 'w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500';
@@ -227,6 +231,31 @@ export default function TemplateForm({ templateId }: { templateId?: string }) {
               <input className={input} inputMode="decimal" value={form.minHours} onChange={(e) => set('minHours', e.target.value)} />
             </div>
           )}
+        </div>
+
+        <div>
+          <span className={label}>Colour in the roster</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" aria-pressed={!form.color} onClick={() => set('color', '')} className={`h-8 px-3 rounded-lg border text-sm font-semibold ${!form.color ? 'border-indigo-600 bg-indigo-100 text-indigo-800' : 'border-gray-300 text-gray-900 hover:bg-gray-50'}`}>
+              Automatic
+            </button>
+            {SHIFT_COLOURS.map(([hex, name]) => (
+              <button
+                key={hex}
+                type="button"
+                aria-label={name}
+                title={name}
+                aria-pressed={form.color.toLowerCase() === hex}
+                onClick={() => set('color', hex)}
+                style={{ backgroundColor: hex }}
+                className={`w-8 h-8 rounded-lg ${form.color.toLowerCase() === hex ? 'ring-2 ring-offset-2 ring-indigo-600' : ''}`}
+              />
+            ))}
+            <label className="flex items-center gap-2 text-sm text-gray-700">
+              Other
+              <input type="color" value={form.color || SHIFT_COLOURS[0][0]} onChange={(e) => set('color', e.target.value)} className="w-10 h-8 cursor-pointer rounded border border-gray-300 bg-white" />
+            </label>
+          </div>
         </div>
 
         <div className="space-y-3 pt-4 border-t border-gray-200">
