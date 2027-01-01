@@ -8,15 +8,8 @@ import { useAttendanceScope } from '@/lib/attendance';
 import { appliesToText, Holiday } from '@/lib/holidays';
 import { can, useAuthStore } from '@/stores/authStore';
 import DataTable from '@/components/DataTable';
+import PunchPanel, { Punch } from './punch-panel';
 
-interface Punch {
-  id: string;
-  time: string;
-  direction: string;
-  device: string | null;
-  source: string;
-  role?: 'CHECK_IN' | 'BREAK_OUT' | 'BREAK_IN' | 'CHECK_OUT' | 'REPEAT' | 'EXTRA';
-}
 
 type Status = 'PRESENT' | 'ABSENT' | 'NOT_IN' | 'UPCOMING' | 'OFF' | 'HOLIDAY' | 'LEAVE' | 'UNSCHEDULED';
 
@@ -34,7 +27,6 @@ const STATUS: Record<Status, [string, string]> = {
 type Missing = 'CHECK_IN' | 'CHECK_OUT' | 'BREAK_OUT' | 'BREAK_IN' | 'PUNCH';
 
 const MISSING: Record<Missing, string> = { CHECK_IN: 'No check-in', CHECK_OUT: 'No check-out', BREAK_OUT: 'No break-out', BREAK_IN: 'No break-in', PUNCH: 'Missing a punch' };
-const ROLE = { CHECK_IN: 'Check-in', BREAK_OUT: 'Break out', BREAK_IN: 'Break in', CHECK_OUT: 'Check-out', REPEAT: 'Repeat, ignored', EXTRA: 'Not used' };
 
 interface Row {
   key: string;
@@ -99,7 +91,6 @@ function badges(r: Row) {
   );
 }
 
-const DIRECTION: Record<string, string> = { IN: 'Check-in', OUT: 'Check-out', UNKNOWN: 'Not pressed' };
 
 export default function DailyAttendancePage() {
   const { companyId } = useAttendanceScope();
@@ -270,18 +261,8 @@ export default function DailyAttendancePage() {
               <h2 className="font-bold text-gray-900">{person.employee?.name ?? `PIN ${person.device_pin}`}</h2>
               <button onClick={() => setSelected(null)} aria-label="Close" className="text-gray-500 hover:text-gray-900">✕</button>
             </div>
-            {!person.punches.length && <p className="text-sm text-gray-500">No punches.</p>}
-            <ul className="divide-y divide-gray-100">
-              {person.punches.map((p) => (
-                <li key={p.id} className="py-2 flex justify-between gap-3 text-sm">
-                  <span className="font-mono text-gray-900">{p.time}</span>
-                  <span className="text-right">
-                    <span className="block text-gray-800">{p.role ? ROLE[p.role] : (DIRECTION[p.direction] ?? p.direction)}</span>
-                    <span className="block text-xs text-gray-500">{p.device ?? (p.source === 'MANUAL' ? 'Manual entry' : 'Removed device')}</span>
-                  </span>
-                </li>
-              ))}
-            </ul>
+            {/* Keyed so a half-filled form never carries over to another person. */}
+            <PunchPanel key={person.key} companyId={companyId!} employeeId={person.employee?.id ?? null} date={date} punches={person.punches} onChanged={() => load(true)} />
           </aside>
         )}
       </div>

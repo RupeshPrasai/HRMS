@@ -8,6 +8,7 @@ import { AttendanceEnrollmentController } from './attendance-enrollment.controll
 import { ConnectorService } from './connector/connector.service';
 import { AttendanceDailyController } from './attendance-daily.controller';
 import { AttendanceDailyService } from './attendance-daily.service';
+import { PunchCorrectionService } from './punch-correction.service';
 import { DevicePushController } from './push/device-push.controller';
 import { DevicePushService } from './push/device-push.service';
 import { ConnectorSyncService } from './connector/connector-sync.service';
@@ -25,7 +26,7 @@ import { ConnectorPublicController } from './connector/connector-public.controll
     DevicePushController,
     AttendanceDailyController,
   ],
-  providers: [AttendanceDeviceService, AttendanceEnrollmentService, ConnectorService, ConnectorReleasesService, ConnectorSyncService, DevicePushService, AttendanceDailyService],
+  providers: [AttendanceDeviceService, AttendanceEnrollmentService, ConnectorService, ConnectorReleasesService, ConnectorSyncService, DevicePushService, AttendanceDailyService, PunchCorrectionService],
   exports: [AttendanceDeviceService, AttendanceEnrollmentService],
 })
 export class AttendanceModule {}

@@ -432,6 +432,14 @@ class ApiClient {
     return this.client.get('/attendance/daily', { params: { companyId, date } });
   }
 
+  async addPunch(data: object) {
+    return this.client.post('/attendance/daily/punches', data);
+  }
+
+  async setPunchIgnored(id: string, data: object) {
+    return this.client.patch(`/attendance/daily/punches/${id}`, data);
+  }
+
   async getEnrollmentOverview(companyId: string) {
     return this.client.get('/attendance/enrollments/overview', { params: { companyId } });
   }

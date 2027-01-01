@@ -1220,6 +1220,12 @@ model AttendancePunch {
   device_code String?                  // status or verify value exactly as the device sent it
   source      String    @default("DEVICE") // DEVICE, MANUAL
   dedupe_key  String    @unique         // company|device|pin|punched_at|direction
+  // Corrections by hand. A punch is never edited or deleted: a wrong one is ignored.
+  reason      String?                  // why a manual punch was added
+  added_by    String?                  // who added it
+  ignored_at  DateTime?                // set = left out of attendance
+  ignored_by  String?
+  ignored_reason String?
   created_at  DateTime  @default(now())
 
   company     Company   @relation(fields: [company_id], references: [id], onDelete: Cascade)

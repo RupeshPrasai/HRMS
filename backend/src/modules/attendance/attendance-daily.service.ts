@@ -3,7 +3,7 @@ import { PrismaService } from '@/common/database/prisma.service';
 import { cached } from '@/common/cache/cache';
 import { HolidayService } from '../holiday/holiday.service';
 import { DEFAULT_TIMEZONE, utcToLocal } from './local-day';
-import { evaluate, PlannedShift, assignPunches } from './attendance-status';
+import { evaluate, PlannedShift, assignPunches, punchWindows } from './attendance-status';
 
 export interface DayPunch {
   id: string;
@@ -14,6 +14,11 @@ export interface DayPunch {
   /** Seconds from midnight of the day asked for, so a night shift's punches order correctly. */
   at?: number;
   role?: string;
+  /** Why a manual punch was added, and by whom. */
+  added_by?: string | null;
+  reason?: string | null;
+  /** Set when HR has left this punch out. */
+  ignored?: { by: string | null; reason: string | null } | null;
 }
 
 @Injectable()
@@ -82,7 +87,13 @@ export class AttendanceDailyService {
     for (const [key, own] of byPerson) {
       const id = own[0].employee?.id;
       const of = (offset: number) => (id ? (shifts.get(`${id}|${offset}`) ?? []) : []);
-      const indexes = assignPunches(of(-1), of(0), of(1), own.map((p) => ({ id: p.id, at: p.at / 60, direction: p.direction })));
+      // Ignored punches play no part, but are still listed with the shift they fall in.
+      const used = own.filter((p) => !p.ignored);
+      const assigned = assignPunches(of(-1), of(0), of(1), used.map((p) => ({ id: p.id, at: p.at / 60, direction: p.direction })));
+      const windows = punchWindows(of(-1), of(0), of(1));
+      const indexes = own.map((p) =>
+        p.ignored ? windows.findIndex((w) => p.at / 60 >= w.from && p.at / 60 < w.to) : assigned[used.indexOf(p)],
+      );
       own.forEach((punch, n) => {
         const index = indexes[n];
         if (index < 0) return;
@@ -107,6 +118,7 @@ export class AttendanceDailyService {
       })
       .map(({ key, p, day, index }) => {
         const own = mine.get(`${key}|${index}`) ?? [];
+        const counted = own.filter((x) => !x.ignored);
         const holiday = (p.employee && holidayFor.get(p.employee.id)) ?? null;
         // undefined = nothing rostered, null = a day off.
         const shift = day && (day[index] ?? null);
@@ -114,7 +126,7 @@ export class AttendanceDailyService {
           shift,
           holiday: !!holiday,
           onLeave: p.employee?.employment_status === 'ON_LEAVE',
-          punches: own.map((x) => ({ id: x.id, at: x.at! / 60, direction: x.direction })),
+          punches: counted.map((x) => ({ id: x.id, at: x.at! / 60, direction: x.direction })),
           now,
         });
         const timeOf = (id: string | null) => own.find((x) => x.id === id)?.time ?? null;
@@ -184,6 +196,9 @@ export class AttendanceDailyService {
         direction: punch.direction,
         device: punch.device?.name ?? null,
         source: punch.source,
+        added_by: punch.added_by,
+        reason: punch.reason,
+        ignored: punch.ignored_at ? { by: punch.ignored_by, reason: punch.ignored_reason } : null,
         employee: punch.employee,
         pin: punch.device_pin,
       };
