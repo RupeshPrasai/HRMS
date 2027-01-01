@@ -235,9 +235,10 @@ const ALL_SETUP_CATEGORIES = [
     id: 'time-attendance',
     title: 'Time & Attendance',
     icon: '⏱️',
-    description: 'Device PINs for employees, attendance devices at each branch and the Windows connector.',
+    description: 'Break policies, device PINs for employees, attendance devices at each branch and the Windows connector.',
     color: 'bg-teal-50 border-teal-200',
     links: [
+      { label: 'Break policies', href: '/settings/time-attendance/policies' },
       { label: 'Employee enrolment', href: '/settings/time-attendance/employees' },
       { label: 'Devices & connections', href: '/settings/time-attendance/devices' },
       { label: 'Local connectors', href: '/settings/time-attendance/connectors' },

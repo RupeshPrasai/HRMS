@@ -2,10 +2,12 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
+import DatePicker from '@/components/DatePicker';
 import { apiClient, getErrorMessage } from '@/lib/api';
 import { useAttendanceScope } from '@/lib/attendance';
 import { appliesToText, Holiday } from '@/lib/holidays';
 import { can, useAuthStore } from '@/stores/authStore';
+import DataTable from '@/components/DataTable';
 
 interface Punch {
   id: string;
@@ -87,10 +89,12 @@ export default function DailyAttendancePage() {
           <h1 className="text-2xl font-black text-gray-900 tracking-tight">Daily attendance</h1>
           <p className="text-gray-600 mt-1">Who punched on the day, from devices and connectors. Refreshes every 15 seconds.</p>
         </div>
-        <label className="text-sm font-medium text-gray-700">
+        {/* Not a <label>: it would pass clicks inside the calendar on to the field button. */}
+        <div className="flex items-center gap-3 text-sm font-medium text-gray-700">
           Date
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="ml-3 px-3 py-2 border border-gray-300 rounded-md text-sm" />
-        </label>
+          {/* Clearing the field goes back to today: this page always shows one day. */}
+          <DatePicker value={date} onChange={(iso) => setDate(iso || today())} className="w-72 px-3 py-2 border border-gray-300 rounded-md bg-white text-sm font-normal text-gray-900" />
+        </div>
       </div>
 
       {error && <div className="bg-red-50 border border-red-200 text-red-700 rounded-md px-4 py-3 text-sm">{error}</div>}
@@ -107,46 +111,36 @@ export default function DailyAttendancePage() {
       )}
 
       <div className="flex gap-6 items-start">
-        <div className="flex-1 min-w-0 bg-white rounded-lg shadow-sm border border-gray-200 overflow-x-auto">
-          {!companyId ? (
-            <p className="p-6 text-sm text-gray-500">Choose a company in the top bar.</p>
-          ) : loading ? (
-            <p className="p-6 text-sm text-gray-500">Loading…</p>
-          ) : rows.length === 0 ? (
-            <p className="p-6 text-sm text-gray-500">No punches on this date.</p>
-          ) : (
-            <table className="min-w-full text-sm">
-              <thead className="bg-gray-50 text-left text-gray-600">
-                <tr>
-                  {['Employee', 'Department', 'First in', 'Last out', 'First to last', 'Punches'].map((h) => (
-                    <th key={h} className="px-4 py-3 font-semibold">{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100">
-                {rows.map((r) => (
-                  <tr key={r.key} onClick={() => setSelected(r.key)} className={`cursor-pointer hover:bg-gray-50 ${selected === r.key ? 'bg-indigo-50' : ''}`}>
-                    <td className="px-4 py-3">
-                      {r.employee ? (
-                        <>
-                          <div className="font-semibold text-gray-900">{r.employee.name}</div>
-                          <div className="text-xs text-gray-500">{r.employee.code} · PIN {r.device_pin}</div>
-                          {r.holiday && <span className="mt-1 inline-block rounded-full bg-orange-100 px-2 py-0.5 text-xs font-semibold text-orange-800">Holiday: {r.holiday}</span>}
-                        </>
-                      ) : (
-                        <div className="font-semibold text-amber-700">PIN {r.device_pin} · not matched</div>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-gray-700">{r.employee?.department ?? '—'}</td>
-                    <td className="px-4 py-3 text-gray-700">{clock(r.first_in)}</td>
-                    <td className="px-4 py-3 text-gray-700">{clock(r.last_out)}</td>
-                    <td className="px-4 py-3 text-gray-700">{hours(r.minutes)}</td>
-                    <td className="px-4 py-3 text-gray-700">{r.punches.length}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+        <div className="flex-1 min-w-0">
+          <DataTable
+            rows={companyId ? rows : []}
+            rowKey={(r) => r.key}
+            loading={!!companyId && loading}
+            empty={companyId ? 'No punches on this date.' : 'Choose a company in the top bar.'}
+            onRowClick={(r) => setSelected(r.key)}
+            rowClassName={(r) => (selected === r.key ? 'bg-indigo-50' : '')}
+            columns={[
+              {
+                header: 'Employee',
+                sortValue: (r) => r.employee?.name ?? `PIN ${r.device_pin}`,
+                cell: (r) =>
+                  r.employee ? (
+                    <>
+                      <div className="font-semibold text-gray-900">{r.employee.name}</div>
+                      <div className="text-xs text-gray-500">{r.employee.code} · PIN {r.device_pin}</div>
+                      {r.holiday && <span className="mt-1 inline-block rounded-full bg-orange-100 px-2 py-0.5 text-xs font-semibold text-orange-800">Holiday: {r.holiday}</span>}
+                    </>
+                  ) : (
+                    <div className="font-semibold text-amber-700">PIN {r.device_pin} · not matched</div>
+                  ),
+              },
+              { header: 'Department', sortValue: (r) => r.employee?.department ?? '', cell: (r) => r.employee?.department ?? '—' },
+              { header: 'First in', sortValue: (r) => r.first_in ?? '', cell: (r) => clock(r.first_in) },
+              { header: 'Last out', sortValue: (r) => r.last_out ?? '', cell: (r) => clock(r.last_out) },
+              { header: 'First to last', sortValue: (r) => String(r.minutes ?? ''), cell: (r) => hours(r.minutes) },
+              { header: 'Punches', sortValue: (r) => String(r.punches.length), cell: (r) => r.punches.length },
+            ]}
+          />
         </div>
 
         {person && (

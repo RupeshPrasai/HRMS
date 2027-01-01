@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { apiClient, getErrorMessage } from '@/lib/api';
 import { useAttendanceScope } from '@/lib/attendance';
 import { ConfirmDialog, useConfirmDialog } from '@/components/ConfirmDialog';
+import ActionButtons from '@/components/ActionButtons';
+import DataTable from '@/components/DataTable';
 
 interface Person {
   id: string;
@@ -171,39 +173,44 @@ export default function EnrolmentPage() {
           <div className="p-3 border-b border-gray-200">
             <input className={input} placeholder="Search by name, code or PIN" value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
-          <table className="min-w-full text-sm">
-            <thead className="bg-gray-50 text-left text-gray-600">
-              <tr>
-                {['Employee', 'Department', 'Device PIN', 'Start date', ''].map((h) => (
-                  <th key={h} className="px-4 py-3 font-semibold">{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100">
-              {shown.length === 0 && (
-                <tr><td colSpan={5} className="px-4 py-6 text-center text-gray-500">No employees found.</td></tr>
-              )}
-              {shown.map((p) => (
-                <tr key={p.id}>
-                  <td className="px-4 py-3">
+          <DataTable
+            bare
+            rows={shown}
+            rowKey={(p) => p.id}
+            empty="No employees found."
+            columns={[
+              {
+                header: 'Employee',
+                sortValue: (p) => p.name,
+                cell: (p) => (
+                  <>
                     <div className="font-semibold text-gray-900">{p.name}</div>
                     <div className="text-xs text-gray-500">{p.code}</div>
-                  </td>
-                  <td className="px-4 py-3 text-gray-700">{p.department ?? '—'}</td>
-                  <td className="px-4 py-3 text-gray-900 font-mono">{p.enrollment?.device_pin ?? '—'}</td>
-                  <td className="px-4 py-3 text-gray-700">{p.enrollment?.start_date ?? '—'}</td>
-                  <td className="px-4 py-3 text-right whitespace-nowrap">
-                    <button onClick={() => open(p.id, p.enrollment?.device_pin, p.enrollment?.start_date)} className="text-indigo-600 font-semibold hover:underline">
-                      {p.enrollment ? 'Change' : 'Assign PIN'}
-                    </button>
-                    {p.enrollment && (
-                      <button onClick={() => remove(p)} className="ml-4 text-red-600 font-semibold hover:underline">Remove</button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                  </>
+                ),
+              },
+              { header: 'Department', sortValue: (p) => p.department ?? '', cell: (p) => p.department ?? '—' },
+              { header: 'Device PIN', sortValue: (p) => p.enrollment?.device_pin ?? '', className: 'font-mono text-gray-900', cell: (p) => p.enrollment?.device_pin ?? '—' },
+              { header: 'Start date', sortValue: (p) => p.enrollment?.start_date ?? '', cell: (p) => p.enrollment?.start_date ?? '—' },
+              {
+                header: 'Actions',
+                className: 'whitespace-nowrap',
+                cell: (p) =>
+                  p.enrollment ? (
+                    <ActionButtons
+                      onEdit={() => open(p.id, p.enrollment?.device_pin, p.enrollment?.start_date)}
+                      editTitle={`Change the PIN of ${p.name}`}
+                      editLabel="Change"
+                      onDelete={() => remove(p)}
+                      deleteTitle={`Remove the PIN of ${p.name}`}
+                      deleteLabel="Remove"
+                    />
+                  ) : (
+                    <button onClick={() => open(p.id)} className="text-indigo-600 font-semibold hover:underline">Assign PIN</button>
+                  ),
+              },
+            ]}
+          />
         </div>
       )}
 

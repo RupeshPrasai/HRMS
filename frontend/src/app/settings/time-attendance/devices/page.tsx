@@ -3,6 +3,8 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { apiClient, getErrorMessage } from '@/lib/api';
 import { DEVICE_STATUS_LABEL, TIMEZONES, formatTime, useAttendanceScope } from '@/lib/attendance';
+import ActionButtons from '@/components/ActionButtons';
+import DataTable from '@/components/DataTable';
 
 interface Device {
   id: string;
@@ -272,46 +274,23 @@ export default function AttendanceDevicesPage() {
         </form>
       )}
 
-      <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-x-auto">
-        {loading ? (
-          <p className="p-6 text-sm text-gray-500">Loading devices…</p>
-        ) : devices.length === 0 ? (
-          <p className="p-6 text-sm text-gray-500">{scope.companyId ? 'No devices yet. Add one to start.' : 'Choose a company to see its devices.'}</p>
-        ) : (
-          <table className="min-w-full text-sm">
-            <thead className="bg-gray-50 text-left text-gray-600">
-              <tr>
-                <th className="px-4 py-3 font-semibold">Name</th>
-                <th className="px-4 py-3 font-semibold">Branch</th>
-                <th className="px-4 py-3 font-semibold">Address</th>
-                <th className="px-4 py-3 font-semibold">Serial</th>
-                <th className="px-4 py-3 font-semibold">Comm key</th>
-                <th className="px-4 py-3 font-semibold">Status</th>
-                <th className="px-4 py-3 font-semibold">Last connected</th>
-                <th className="px-4 py-3 font-semibold">Active</th>
-                <th className="px-4 py-3" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100">
-              {devices.map((d) => (
-                <tr key={d.id}>
-                  <td className="px-4 py-3 font-medium text-gray-900">{d.name}</td>
-                  <td className="px-4 py-3 text-gray-700">{d.location?.name ?? '—'}</td>
-                  <td className="px-4 py-3 text-gray-700">{d.ip_address}:{d.port}</td>
-                  <td className="px-4 py-3 text-gray-700">{d.serial_number || '—'}</td>
-                  <td className="px-4 py-3 text-gray-700">{d.comm_key_set ? 'Set' : 'Not set'}</td>
-                  <td className="px-4 py-3 text-gray-700">{DEVICE_STATUS_LABEL[d.status] ?? d.status}</td>
-                  <td className="px-4 py-3 text-gray-700">{formatTime(d.last_connected_at)}</td>
-                  <td className="px-4 py-3 text-gray-700">{d.is_active ? 'Yes' : 'No'}</td>
-                  <td className="px-4 py-3 text-right">
-                    <button onClick={() => openEdit(d)} className="text-indigo-600 hover:text-indigo-800 font-medium">Edit</button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
+      <DataTable
+        rows={devices}
+        rowKey={(d) => d.id}
+        loading={loading}
+        empty={scope.companyId ? 'No devices yet. Add one to start.' : 'Choose a company to see its devices.'}
+        columns={[
+          { header: 'Name', sortValue: (d) => d.name, className: 'font-semibold text-gray-900', cell: (d) => d.name },
+          { header: 'Branch', sortValue: (d) => d.location?.name ?? '', cell: (d) => d.location?.name ?? '—' },
+          { header: 'Address', sortValue: (d) => `${d.ip_address}:${d.port}`, cell: (d) => `${d.ip_address}:${d.port}` },
+          { header: 'Serial', sortValue: (d) => d.serial_number || '', cell: (d) => d.serial_number || '—' },
+          { header: 'Comm key', cell: (d) => (d.comm_key_set ? 'Set' : 'Not set') },
+          { header: 'Status', sortValue: (d) => DEVICE_STATUS_LABEL[d.status] ?? d.status, cell: (d) => DEVICE_STATUS_LABEL[d.status] ?? d.status },
+          { header: 'Last connected', sortValue: (d) => d.last_connected_at ?? '', cell: (d) => formatTime(d.last_connected_at) },
+          { header: 'Active', sortValue: (d) => (d.is_active ? 'Yes' : 'No'), cell: (d) => (d.is_active ? 'Yes' : 'No') },
+          { header: 'Actions', cell: (d) => <ActionButtons onEdit={() => openEdit(d)} editTitle={`Edit ${d.name}`} editLabel="Edit" /> },
+        ]}
+      />
     </div>
   );
 }

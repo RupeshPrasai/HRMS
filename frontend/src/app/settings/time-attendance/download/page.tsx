@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { apiClient, getErrorMessage } from '@/lib/api';
+import DataTable from '@/components/DataTable';
 
 interface Release {
   version: string;
@@ -106,37 +107,27 @@ export default function DownloadConnectorPage() {
 
       <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6 overflow-x-auto">
         <h3 className="font-bold text-gray-900 mb-3">Versions</h3>
-        <table className="min-w-full text-sm">
-          <thead className="bg-gray-50 text-left text-gray-600">
-            <tr>
-              <th className="px-4 py-2 font-semibold">Version</th>
-              <th className="px-4 py-2 font-semibold">Released</th>
-              <th className="px-4 py-2 font-semibold">SHA-256</th>
-              <th className="px-4 py-2 font-semibold">Notes</th>
-              <th className="px-4 py-2" />
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-gray-100">
-            {releases.length === 0 && (
-              <tr>
-                <td colSpan={5} className="px-4 py-6 text-center text-gray-500">{loading ? 'Loading…' : 'No releases yet.'}</td>
-              </tr>
-            )}
-            {releases.map((r) => (
-              <tr key={r.version}>
-                <td className="px-4 py-2 font-semibold text-gray-900">{r.version}</td>
-                <td className="px-4 py-2 whitespace-nowrap">{new Date(r.released_at).toLocaleDateString()}</td>
-                <td className="px-4 py-2 font-mono text-xs break-all">{r.sha256}</td>
-                <td className="px-4 py-2 text-gray-600">{r.notes}</td>
-                <td className="px-4 py-2 text-right">
-                  <button onClick={() => download(r)} disabled={!!downloading} className="text-indigo-600 font-semibold hover:underline disabled:opacity-50">
-                    Download
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <DataTable
+          bare
+          rows={releases}
+          rowKey={(r) => r.version}
+          loading={loading}
+          empty="No releases yet."
+          columns={[
+            { header: 'Version', sortValue: (r) => r.version, className: 'font-semibold text-gray-900', cell: (r) => r.version },
+            { header: 'Released', sortValue: (r) => r.released_at, className: 'whitespace-nowrap', cell: (r) => new Date(r.released_at).toLocaleDateString() },
+            { header: 'SHA-256', className: 'font-mono text-xs break-all', cell: (r) => r.sha256 },
+            { header: 'Notes', className: 'text-gray-600', cell: (r) => r.notes },
+            {
+              header: 'Actions',
+              cell: (r) => (
+                <button onClick={() => download(r)} disabled={!!downloading} className="text-indigo-600 font-semibold hover:underline disabled:opacity-50">
+                  Download
+                </button>
+              ),
+            },
+          ]}
+        />
       </div>
     </div>
   );

@@ -123,6 +123,11 @@ model Company {
   local_connectors LocalConnector[]
   connector_enrollment_tokens ConnectorEnrollmentToken[]
 
+  break_policies  BreakPolicy[]
+  shift_templates ShiftTemplate[]
+  rotation_patterns RotationPattern[]
+  shift_assignments ShiftAssignment[]
+  scheduled_shifts  ScheduledShift[]
   @@unique([organization_id, code])
   @@index([parent_company_id])
   @@map("companies")
@@ -726,6 +731,7 @@ model Employee {
   attendance_enrollments AttendanceEnrollment[]
   attendance_punches AttendancePunch[]
   family_members    FamilyMember[]
+  scheduled_shifts  ScheduledShift[]
 
   @@unique([company_id, employee_id])
   @@index([reporting_to_id])
@@ -1325,4 +1331,164 @@ model HolidayTarget {
   holiday Holiday @relation(fields: [holiday_id], references: [id], onDelete: Cascade)
 
   @@unique([holiday_id, type, target_id])
+}
+
+// ============================================
+// SHIFTS AND BREAKS
+// ============================================
+
+/// A named set of breaks. Shift templates choose their breaks from one policy.
+model BreakPolicy {
+  id         String   @id @default(cuid())
+  company_id String
+  name       String
+  version    Int      @default(1) // goes up on every save
+  is_active  Boolean  @default(true)
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
+  removed_at DateTime? // deleted: hidden everywhere, the row is kept
+
+  company   Company         @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  rules     BreakRule[]
+  templates ShiftTemplate[]
+
+  @@index([company_id])
+  @@map("break_policies")
+}
+
+/// One break of a policy. Times are minutes, placed from the start of the shift.
+model BreakRule {
+  id                     String  @id @default(cuid())
+  policy_id              String
+  name                   String
+  paid                   Boolean @default(false)
+  mandatory              Boolean @default(false)
+  after_from_minutes     Int // earliest start, after the shift starts
+  after_to_minutes       Int // latest start
+  min_minutes            Int
+  max_minutes            Int
+  required_after_minutes Int? // required once this much work is planned
+  auto_deduct            Boolean @default(true) // unpaid and not punched: deduct the planned length
+  sort_order             Int     @default(0)
+
+  policy BreakPolicy          @relation(fields: [policy_id], references: [id], onDelete: Cascade)
+  used   ShiftTemplateBreak[]
+
+  @@index([policy_id])
+  @@map("break_rules")
+}
+
+/// A reusable shift. Scheduled shifts will copy its values, so editing it never changes past days.
+model ShiftTemplate {
+  id                  String   @id @default(cuid())
+  company_id          String
+  name                String
+  type                String   @default("FIXED") // FIXED, SPLIT, FLEXIBLE. A fixed shift ending at or before it starts is overnight.
+  start_time          String // HH:MM, the core window for FLEXIBLE
+  end_time            String
+  second_start_time   String? // SPLIT only
+  second_end_time     String?
+  min_work_minutes    Int? // FLEXIBLE only
+  break_policy_id     String?
+  early_start_minutes Int? // clock-in thresholds; empty = company default
+  late_after_minutes  Int?
+  left_early_minutes  Int?
+  stayed_late_minutes Int?
+  version             Int      @default(1)
+  is_active           Boolean  @default(true)
+  created_at          DateTime @default(now())
+  updated_at          DateTime @updatedAt
+  removed_at          DateTime? // deleted: hidden everywhere, the row is kept
+
+  company      Company              @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  break_policy BreakPolicy?         @relation(fields: [break_policy_id], references: [id])
+  assignments  ShiftAssignment[]
+  breaks       ShiftTemplateBreak[]
+
+  @@index([company_id])
+  @@map("shift_templates")
+}
+
+model ShiftTemplateBreak {
+  id             String @id @default(cuid())
+  template_id    String
+  rule_id        String
+  after_minutes  Int
+  length_minutes Int
+
+  template ShiftTemplate @relation(fields: [template_id], references: [id], onDelete: Cascade)
+  rule     BreakRule     @relation(fields: [rule_id], references: [id])
+
+  @@index([template_id])
+  @@map("shift_template_breaks")
+}
+
+/// A repeating cycle of shifts and days off.
+model RotationPattern {
+  id         String   @id @default(cuid())
+  company_id String
+  name       String
+  days       String[] // one per day of the cycle: a shift template id, or "" for a day off
+  is_active  Boolean  @default(true)
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
+
+  company     Company           @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  assignments ShiftAssignment[]
+
+  @@unique([company_id, name])
+  @@map("rotation_patterns")
+}
+
+/// Who works which shift or rotation, from when. A rule, not a day.
+model ShiftAssignment {
+  id          String    @id @default(cuid())
+  company_id  String
+  target_type String // COMPANY, LOCATION, DEPARTMENT, EMPLOYEE
+  target_id   String? // empty for COMPANY
+  template_id String? // a fixed assignment has a template and weekdays
+  rotation_id String? // a rotating one has a pattern instead
+  weekdays    Int[] // 0 = Sunday
+  anchor_day  Int       @default(1) // day of the cycle on start_date
+  start_date  DateTime
+  end_date    DateTime?
+  created_at  DateTime  @default(now())
+
+  company  Company          @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  template ShiftTemplate?   @relation(fields: [template_id], references: [id])
+  rotation RotationPattern? @relation(fields: [rotation_id], references: [id])
+
+  @@index([company_id])
+  @@map("shift_assignments")
+}
+
+/// One person's planned day, copied from the template so later edits never change past days.
+model ScheduledShift {
+  id                  String   @id @default(cuid())
+  company_id          String
+  employee_id         String
+  date                DateTime // the day the shift starts, at UTC midnight
+  template_id         String? // empty = day off
+  name                String?
+  start_time          String?
+  end_time            String?
+  second_start_time   String?
+  second_end_time     String?
+  counted_minutes     Int      @default(0)
+  breaks              Json?
+  early_start_minutes Int?
+  late_after_minutes  Int?
+  left_early_minutes  Int?
+  stayed_late_minutes Int?
+  assignment_id       String?
+  source              String // EMPLOYEE, DEPARTMENT, LOCATION or COMPANY, the rule that produced it
+  changed             Boolean  @default(false) // set by hand; generation leaves it alone
+  created_at          DateTime @default(now())
+
+  company  Company  @relation(fields: [company_id], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employee_id], references: [id], onDelete: Cascade)
+
+  @@unique([employee_id, date])
+  @@index([company_id, date])
+  @@map("scheduled_shifts")
 }

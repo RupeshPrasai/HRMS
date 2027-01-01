@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import ActionButtons from '@/components/ActionButtons';
+import DataTable from '@/components/DataTable';
 import { ConfirmDialog, useConfirmDialog } from '@/components/ConfirmDialog';
 import CountryDialog from '@/components/holidays/CountryDialog';
 import Flag from '@/components/holidays/Flag';
@@ -140,53 +142,55 @@ export default function HolidaysPage() {
           {notice && <p role="status" className="rounded-md border border-green-200 bg-green-50 px-4 py-2 text-sm text-green-800">{notice}</p>}
           <ErrorText>{error}</ErrorText>
 
-          <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white shadow-sm">
-            {loading ? (
-              <p className="p-6 text-sm text-gray-500">Loading…</p>
-            ) : !shown.length ? (
-              <p className="p-6 text-sm text-gray-500">No holidays in {year}.</p>
-            ) : (
-              <table className="min-w-full text-sm">
-                <thead className="bg-gray-50 text-left text-gray-600">
-                  <tr>
-                    {['Date', 'Holiday', 'Country', 'Applies to', ''].map((h) => (
-                      <th key={h} className="px-4 py-3 font-semibold">{h}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {shown.map((h) => (
-                    <tr key={h.id}>
-                      <td className="whitespace-nowrap px-4 py-3 text-gray-700">{formatRange(h.start_date, h.end_date)}</td>
-                      <td className="px-4 py-3 text-gray-900">
-                        {h.name}
-                        {h.repeats_yearly && <span className="ml-2 text-xs text-gray-500">every year</span>}
-                      </td>
-                      <td className="px-4 py-3 text-gray-700">
-                        {h.country_code ? (
-                          <span className="flex items-center gap-2 whitespace-nowrap">
-                            <Flag code={h.country_code} />
-                            {countryName(h.country_code)}
-                          </span>
-                        ) : (
-                          '—'
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-gray-700">{appliesToText(h.targets)}</td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right">
-                        {canEdit && (
-                          <button type="button" onClick={() => setOpen({ kind: 'single', holiday: h })} className="header-text hover:underline">Edit</button>
-                        )}
-                        {canDelete && (
-                          <button type="button" onClick={() => remove(h)} className="ml-3 text-red-600 hover:underline">Delete</button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
+          <DataTable
+            rows={shown}
+            rowKey={(h) => h.id}
+            loading={loading}
+            empty={`No holidays in ${year}.`}
+            columns={[
+              { header: 'Date', className: 'whitespace-nowrap', sortValue: (h) => h.start_date, cell: (h) => formatRange(h.start_date, h.end_date) },
+              {
+                header: 'Holiday',
+                sortValue: (h) => h.name,
+                className: 'font-semibold text-gray-900',
+                cell: (h) => (
+                  <>
+                    {h.name}
+                    {h.repeats_yearly && <span className="ml-2 text-xs font-normal text-gray-500">every year</span>}
+                  </>
+                ),
+              },
+              {
+                header: 'Country',
+                sortValue: (h) => (h.country_code ? countryName(h.country_code) : ''),
+                cell: (h) =>
+                  h.country_code ? (
+                    <span className="flex items-center gap-2 whitespace-nowrap">
+                      <Flag code={h.country_code} />
+                      {countryName(h.country_code)}
+                    </span>
+                  ) : (
+                    '—'
+                  ),
+              },
+              { header: 'Applies to', sortValue: (h) => appliesToText(h.targets), cell: (h) => appliesToText(h.targets) },
+              {
+                header: 'Actions',
+                cell: (h) => (
+                  <ActionButtons
+                    showEdit={canEdit}
+                    onEdit={() => setOpen({ kind: 'single', holiday: h })}
+                    editTitle={`Edit ${h.name}`}
+                    editLabel="Edit"
+                    showDelete={canDelete}
+                    onDelete={() => remove(h)}
+                    deleteTitle={`Delete ${h.name}`}
+                    deleteLabel="Delete"
+                  />
+                ),
+              },
+            ]}
+          />
         </>
       )}
     </div>

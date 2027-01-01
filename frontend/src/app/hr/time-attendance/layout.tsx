@@ -30,7 +30,7 @@ export default function TimeAttendanceLayout({
     <div className="min-h-screen bg-[#f4f6fb] text-[#111a3d]" style={{ fontFamily: "Inter, 'Segoe UI', system-ui, sans-serif" }}>
       <DashboardSidebar />
 
-      <div className="ml-[232px] min-h-screen flex flex-col">
+      <div className="ml-[256px] min-h-screen flex flex-col">
         <TopBar />
 
         <main className="w-full">

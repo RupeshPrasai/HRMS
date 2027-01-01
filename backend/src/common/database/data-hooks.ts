@@ -98,6 +98,15 @@ const RULES: Partial<Record<Prisma.ModelName, ModelRule>> = {
   EmployeeAssignment: employeeChild,
   // Attendance: device data belongs to one company; enrollments follow the employee they belong to.
   Holiday: companyOwned,
+  BreakPolicy: companyOwned,
+  ShiftTemplate: companyOwned,
+  RotationPattern: companyOwned,
+  ShiftAssignment: companyOwned,
+  ScheduledShift: {
+    read: employeeChild.read,
+    write: employeeChild.write,
+    check: (s, data, isCreate) => companyOwned.check!(s, data, isCreate) && employeeChild.check!(s, data, isCreate),
+  },
   AttendanceDevice: companyOwned,
   AttendancePunch: companyOwned,
   DeviceSyncLog: companyOwned,
@@ -146,7 +155,7 @@ function applyScope(params: Prisma.MiddlewareParams, scope: AccessScope) {
 const AUDITED_ACTIONS = ['create', 'createMany', 'update', 'updateMany', 'upsert', 'delete', 'deleteMany'];
 // Tokens are secrets; the two join tables are recorded through their parent's update.
 // Raw device imports are recorded in DeviceSyncLog, not punch by punch.
-const NOT_AUDITED = ['AttendancePunch', 'DeviceSyncLog', 'AuditLog', 'RefreshToken', 'PasswordResetToken', 'FiscalYearMonth', 'JobProfileSkill'];
+const NOT_AUDITED = ['AttendancePunch', 'DeviceSyncLog', 'ScheduledShift', 'AuditLog', 'RefreshToken', 'PasswordResetToken', 'FiscalYearMonth', 'JobProfileSkill'];
 const SECRET_KEYS = ['password_hash', 'token_hash', 'credential_hash'];
 /** A login stamping last_login is not a change anyone needs to review. */
 const IGNORED_ONLY_KEYS = ['last_login'];

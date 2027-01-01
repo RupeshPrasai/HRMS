@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 import { apiClient, getErrorMessage } from '@/lib/api';
 import { formatTime, useAttendanceScope } from '@/lib/attendance';
 import { ConfirmDialog, useConfirmDialog } from '@/components/ConfirmDialog';
+import ActionButtons from '@/components/ActionButtons';
+import DataTable from '@/components/DataTable';
 
 interface Connector {
   id: string;
@@ -168,51 +170,32 @@ export default function ConnectorsPage() {
         </div>
       )}
 
-      <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-x-auto">
-        {loading ? (
-          <p className="p-6 text-sm text-gray-500">Loading connectors…</p>
-        ) : connectors.length === 0 ? (
-          <p className="p-6 text-sm text-gray-500">{scope.companyId ? 'No connectors registered yet.' : 'Choose a company to see its connectors.'}</p>
-        ) : (
-          <table className="min-w-full text-sm">
-            <thead className="bg-gray-50 text-left text-gray-600">
-              <tr>
-                <th className="px-4 py-3 font-semibold">Connector</th>
-                <th className="px-4 py-3 font-semibold">Branch</th>
-                <th className="px-4 py-3 font-semibold">Machine</th>
-                <th className="px-4 py-3 font-semibold">Version</th>
-                <th className="px-4 py-3 font-semibold">Status</th>
-                <th className="px-4 py-3 font-semibold">Last heartbeat</th>
-                <th className="px-4 py-3 font-semibold">IP</th>
-                <th className="px-4 py-3" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100">
-              {connectors.map((c) => {
-                const state = connectorState(c);
-                return (
-                  <tr key={c.id}>
-                    <td className="px-4 py-3 font-medium text-gray-900">{c.name}</td>
-                    <td className="px-4 py-3 text-gray-700">{c.location?.name ?? '—'}</td>
-                    <td className="px-4 py-3 text-gray-700">{c.machine_name || '—'}</td>
-                    <td className="px-4 py-3 text-gray-700">{c.version || '—'}</td>
-                    <td className="px-4 py-3">
-                      <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${state.className}`}>{state.label}</span>
-                    </td>
-                    <td className="px-4 py-3 text-gray-700">{formatTime(c.last_heartbeat_at)}</td>
-                    <td className="px-4 py-3 text-gray-700">{c.last_ip || '—'}</td>
-                    <td className="px-4 py-3 text-right">
-                      {c.status !== 'REVOKED' && (
-                        <button onClick={() => revoke(c)} className="text-red-600 hover:text-red-800 font-medium">Revoke</button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
-      </div>
+      <DataTable
+        rows={connectors}
+        rowKey={(c) => c.id}
+        loading={loading}
+        empty={scope.companyId ? 'No connectors registered yet.' : 'Choose a company to see its connectors.'}
+        columns={[
+          { header: 'Connector', sortValue: (c) => c.name, className: 'font-semibold text-gray-900', cell: (c) => c.name },
+          { header: 'Branch', sortValue: (c) => c.location?.name ?? '', cell: (c) => c.location?.name ?? '—' },
+          { header: 'Machine', sortValue: (c) => c.machine_name || '', cell: (c) => c.machine_name || '—' },
+          { header: 'Version', sortValue: (c) => c.version || '', cell: (c) => c.version || '—' },
+          {
+            header: 'Status',
+            sortValue: (c) => connectorState(c).label,
+            cell: (c) => {
+              const state = connectorState(c);
+              return <span className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap ${state.className}`}>{state.label}</span>;
+            },
+          },
+          { header: 'Last heartbeat', sortValue: (c) => c.last_heartbeat_at ?? '', cell: (c) => formatTime(c.last_heartbeat_at) },
+          { header: 'IP', sortValue: (c) => c.last_ip || '', cell: (c) => c.last_ip || '—' },
+          {
+            header: 'Actions',
+            cell: (c) => c.status !== 'REVOKED' && <ActionButtons onDelete={() => revoke(c)} deleteTitle={`Revoke ${c.name}`} deleteLabel="Revoke" />,
+          },
+        ]}
+      />
 
       <ConfirmDialog isOpen={isOpen} options={options} onConfirm={handleConfirm} onCancel={handleCancel} />
     </div>

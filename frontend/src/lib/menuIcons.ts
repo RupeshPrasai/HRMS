@@ -29,6 +29,7 @@ export const SETTINGS_MENU_ITEMS: MenuItem[] = [
   item('Time Off', 'Time Off', '🏖️ 🌴 📅 🗓️ ⏳ ✈️', false),
   item('Holidays', 'Holidays', '🎉 📅 🗓️ 🎊 🏝️ 🌞', false),
   item('Time & Attendance', 'Time & Attendance', '⏱️ 🕒 🗓️ 🧭 📆 🪪', false),
+  link('time-attendance/policies', 'Break policies', '☕ 🍽️ ⏸️ 🫖 🥪 📋'),
   link('time-attendance/employees', 'Employee enrolment', '🪪 👥 🔢 🧑‍💼 📇 🆔'),
   link('time-attendance/devices', 'Devices & connections', '🖥️ 📟 🔌 🛰️ 🧷 📡'),
   link('time-attendance/connectors', 'Local connectors', '🔗 🛰️ 🧩 🔌 📡 🪝'),

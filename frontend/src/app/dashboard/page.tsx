@@ -114,7 +114,7 @@ export default function Dashboard() {
       <DashboardSidebar />
 
       {/* Main */}
-      <div className="ml-[232px] min-h-screen flex flex-col">
+      <div className="ml-[256px] min-h-screen flex flex-col">
         <TopBar />
 
         <main className="flex-1 px-8 py-6 space-y-6">

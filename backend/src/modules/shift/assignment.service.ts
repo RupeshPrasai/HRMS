@@ -1,0 +1,162 @@
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { PrismaService } from '@/common/database/prisma.service';
+import { fromDay, isDay, toDay } from '../holiday/holiday-dates';
+import { AssignmentDto, RotationDto } from './dto';
+import { addDays } from './schedule-rules';
+import { ScheduleService, today } from './schedule.service';
+
+@Injectable()
+export class AssignmentService {
+  constructor(private prisma: PrismaService, private schedule: ScheduleService) {}
+
+  // ------------------------------------------------------------ rotations
+
+  rotations(companyId: string) {
+    if (!companyId) throw new BadRequestException('companyId is required');
+    return this.prisma.rotationPattern.findMany({ where: { company_id: companyId }, orderBy: { name: 'asc' } });
+  }
+
+  async createRotation(dto: RotationDto) {
+    await this.checkRotation(dto);
+    return this.prisma.rotationPattern.create({
+      data: { company_id: dto.company_id, name: dto.name.trim(), days: dto.days, is_active: dto.is_active ?? true },
+    });
+  }
+
+  async updateRotation(id: string, dto: RotationDto) {
+    const current = await this.prisma.rotationPattern.findFirst({ where: { id } });
+    if (!current) throw new NotFoundException('Rotation not found');
+    await this.checkRotation({ ...dto, company_id: current.company_id }, id);
+    const row = await this.prisma.rotationPattern.update({
+      where: { id },
+      data: { name: dto.name.trim(), days: dto.days, is_active: dto.is_active ?? current.is_active },
+    });
+    await this.schedule.regenerate(current.company_id);
+    return row;
+  }
+
+  private async checkRotation(dto: RotationDto, id?: string) {
+    const name = dto.name.trim();
+    if (!name) throw new BadRequestException('Enter a rotation name.');
+    const same = await this.prisma.rotationPattern.findFirst({
+      where: { company_id: dto.company_id, name: { equals: name, mode: 'insensitive' }, NOT: id ? { id } : undefined },
+    });
+    if (same) throw new BadRequestException(`There is already a rotation called "${name}".`);
+    const wanted = [...new Set(dto.days.filter(Boolean))];
+    if (!wanted.length) throw new BadRequestException('A rotation needs at least one working day.');
+    const found = await this.prisma.shiftTemplate.count({ where: { id: { in: wanted }, company_id: dto.company_id, is_active: true, removed_at: null } });
+    if (found !== wanted.length) throw new BadRequestException('A day uses a shift that is inactive or not in this company.');
+  }
+
+  // ------------------------------------------------------------ assignments
+
+  async targets(companyId: string) {
+    if (!companyId) throw new BadRequestException('companyId is required');
+    const [employees, departments, locations] = await Promise.all([
+      this.schedule.members(companyId),
+      this.prisma.department.findMany({ where: { company_id: companyId }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
+      this.prisma.location.findMany({ where: { company_id: companyId }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
+    ]);
+    return { employees: employees.map((e) => ({ id: e.id, name: e.name })), departments, locations };
+  }
+
+  async list(companyId: string) {
+    const names = await this.targets(companyId);
+    const all = new Map([...names.employees, ...names.departments, ...names.locations].map((t) => [t.id, t.name]));
+    const rows = await this.prisma.shiftAssignment.findMany({
+      where: { company_id: companyId },
+      include: { template: { select: { name: true } }, rotation: { select: { name: true } } },
+      orderBy: [{ start_date: 'desc' }, { created_at: 'desc' }],
+    });
+    return rows.map(({ template, rotation, ...a }) => ({
+      ...a,
+      start_date: toDay(a.start_date),
+      end_date: a.end_date ? toDay(a.end_date) : null,
+      target_name: a.target_type === 'COMPANY' ? 'Everyone' : (all.get(a.target_id) ?? 'Removed'),
+      template_name: template?.name ?? null,
+      rotation_name: rotation?.name ?? null,
+    }));
+  }
+
+  /** An earlier assignment to the same people is closed the day before the new one starts. */
+  async create(dto: AssignmentDto) {
+    const { company_id, target_type } = dto;
+    const target_id = target_type === 'COMPANY' ? null : dto.target_id;
+    const end = dto.end_date || null;
+    if (!isDay(dto.start_date) || (end && !isDay(end))) throw new BadRequestException('Enter valid dates.');
+    if (end && end < dto.start_date) throw new BadRequestException('The end date is before the start date.');
+    await this.checkTarget(company_id, target_type, target_id);
+
+    if (!!dto.template_id === !!dto.rotation_id) throw new BadRequestException('Choose either a shift or a rotation.');
+    if (dto.template_id) {
+      if (!dto.weekdays?.length) throw new BadRequestException('Choose the working days.');
+      const template = await this.prisma.shiftTemplate.findFirst({ where: { id: dto.template_id, company_id, is_active: true, removed_at: null } });
+      if (!template) throw new BadRequestException('Shift not found or inactive.');
+    } else {
+      const rotation = await this.prisma.rotationPattern.findFirst({ where: { id: dto.rotation_id, company_id, is_active: true } });
+      if (!rotation) throw new BadRequestException('Rotation not found or inactive.');
+      if ((dto.anchor_day ?? 1) > rotation.days.length) throw new BadRequestException(`This rotation has ${rotation.days.length} days.`);
+    }
+
+    const overlapping = await this.prisma.shiftAssignment.findMany({
+      where: {
+        company_id,
+        target_type,
+        target_id,
+        start_date: end ? { lte: fromDay(end) } : undefined,
+        OR: [{ end_date: null }, { end_date: { gte: fromDay(dto.start_date) } }],
+      },
+    });
+    const later = overlapping.find((a) => toDay(a.start_date) >= dto.start_date);
+    if (later) {
+      throw new BadRequestException(`There is already an assignment for them from ${toDay(later.start_date)}. Remove it first.`);
+    }
+
+    const [, row] = await this.prisma.$transaction([
+      this.prisma.shiftAssignment.updateMany({
+        where: { id: { in: overlapping.map((a) => a.id) } },
+        data: { end_date: fromDay(addDays(dto.start_date, -1)) },
+      }),
+      this.prisma.shiftAssignment.create({
+        data: {
+          company_id,
+          target_type,
+          target_id,
+          template_id: dto.template_id || null,
+          rotation_id: dto.rotation_id || null,
+          weekdays: dto.template_id ? [...new Set(dto.weekdays)] : [],
+          anchor_day: dto.rotation_id ? (dto.anchor_day ?? 1) : 1,
+          start_date: fromDay(dto.start_date),
+          end_date: end ? fromDay(end) : null,
+        },
+      }),
+    ]);
+    await this.schedule.regenerate(company_id);
+    return row;
+  }
+
+  /** Days already worked keep their shift; only today's empty days and later ones change. */
+  async remove(id: string) {
+    const row = await this.prisma.shiftAssignment.findFirst({ where: { id } });
+    if (!row) throw new NotFoundException('Assignment not found');
+    await this.prisma.shiftAssignment.delete({ where: { id } });
+    // One that had not started yet leaves nothing behind for today either.
+    await this.prisma.scheduledShift.deleteMany({
+      where: { company_id: row.company_id, assignment_id: id, date: { gte: fromDay(today()) }, changed: false },
+    });
+    await this.schedule.regenerate(row.company_id);
+    return { removed: true };
+  }
+
+  private async checkTarget(companyId: string, type: string, id: string | null) {
+    if (type === 'COMPANY') return;
+    const where = { id, company_id: companyId };
+    const found =
+      type === 'EMPLOYEE'
+        ? await this.prisma.employee.findFirst({ where })
+        : type === 'DEPARTMENT'
+          ? await this.prisma.department.findFirst({ where })
+          : await this.prisma.location.findFirst({ where });
+    if (!id || !found) throw new BadRequestException('Choose who the shift is for.');
+  }
+}
