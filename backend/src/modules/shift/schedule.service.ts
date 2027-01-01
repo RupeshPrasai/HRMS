@@ -161,7 +161,7 @@ export class ScheduleService implements OnModuleInit, OnApplicationBootstrap, On
       counted_minutes: checkShift(template as ShiftShape, template.breaks, rules).counted_minutes,
       breaks: template.breaks.map((b) => {
         const rule = rules.find((r) => r.id === b.rule_id);
-        return { name: rule?.name, paid: rule?.paid, after_minutes: b.after_minutes, length_minutes: b.length_minutes };
+        return { name: rule?.name, paid: rule?.paid, auto_deduct: rule?.auto_deduct, after_minutes: b.after_minutes, length_minutes: b.length_minutes };
       }),
       early_start_minutes: template.early_start_minutes,
       late_after_minutes: template.late_after_minutes,

@@ -3,6 +3,7 @@ import { PrismaService } from '@/common/database/prisma.service';
 import { cached } from '@/common/cache/cache';
 import { HolidayService } from '../holiday/holiday.service';
 import { DEFAULT_TIMEZONE, utcToLocal } from './local-day';
+import { evaluate, PlannedShift, punchWindow } from './attendance-status';
 
 export interface DayPunch {
   id: string;
@@ -10,21 +11,9 @@ export interface DayPunch {
   direction: string;
   device: string | null;
   source: string;
-}
-
-/**
- * The day's first arrival and last departure. A key press is trusted when there is one:
- * a punch marked OUT is never the arrival, and one marked IN is never the departure.
- */
-export function summarise(punches: DayPunch[]) {
-  const first = punches.find((p) => p.direction !== 'OUT') ?? null;
-  const last = [...punches].reverse().find((p) => p !== first && p.direction !== 'IN' && (!first || p.time > first.time)) ?? null;
-  const seconds = (t: string) => t.split(':').reduce((total, part) => total * 60 + Number(part), 0);
-  return {
-    first_in: first?.time ?? null,
-    last_out: last?.time ?? null,
-    minutes: first && last ? Math.floor((seconds(last.time) - seconds(first.time)) / 60) : null,
-  };
+  /** Seconds from midnight of the day asked for, so a night shift's punches order correctly. */
+  at?: number;
+  role?: string;
 }
 
 @Injectable()
@@ -34,22 +23,25 @@ export class AttendanceDailyService {
     private holidays: HolidayService,
   ) {}
 
-  /** One row per person who punched on the date, as their device's clock shows it. */
+  /**
+   * One row per person who punched or was rostered on the date, comparing the two. Times are as
+   * the device's clock shows them.
+   */
   async day(companyId: string, date: string) {
     const middle = Date.parse(`${date}T12:00:00Z`);
     if (!companyId || !/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(middle)) {
       throw new BadRequestException('companyId and date (YYYY-MM-DD) are required');
     }
-    return cached('daily', { companyId, date }, ['punches', 'devices', 'enrollments', 'people', 'holidays', 'org'], () => this.load(companyId, date, middle));
-  }
+    const { punches, enrolled } = await cached('daily-punches', { companyId, date }, ['punches', 'devices', 'enrollments', 'people', 'org'], () =>
+      this.load(companyId, date, middle),
+    );
 
-  private async load(companyId: string, date: string, middle: number) {
-    // A wide window covers every timezone; the exact day is decided per device below.
-    const punches = await this.prisma.attendancePunch.findMany({
-      where: { company_id: companyId, punched_at: { gte: new Date(middle - 36 * 3600_000), lte: new Date(middle + 36 * 3600_000) } },
-      orderBy: { punched_at: 'asc' },
+    // The roster is read every time: it changes by the hour, and "not in yet" depends on the clock.
+    const midnight = Date.parse(`${date}T00:00:00Z`);
+    const dayMs = 86_400_000;
+    const roster = await this.prisma.scheduledShift.findMany({
+      where: { company_id: companyId, date: { gte: new Date(midnight - dayMs), lte: new Date(midnight + dayMs) } },
       include: {
-        device: { select: { name: true, timezone: true } },
         employee: {
           select: {
             id: true,
@@ -58,26 +50,39 @@ export class AttendanceDailyService {
             last_name: true,
             department_id: true,
             work_location: true,
+            employment_status: true,
+            is_active: true,
             department: { select: { name: true } },
           },
         },
       },
     });
 
-    const people = new Map<string, { employee: (typeof punches)[number]['employee']; pin: string; punches: DayPunch[] }>();
+    type Employee = (typeof roster)[number]['employee'];
+    const shifts = new Map<string, (PlannedShift & { name: string }) | null>();
+    const people = new Map<string, { employee: Employee | null; pin: string | null }>();
+    for (const row of roster) {
+      const offset = Math.round((row.date.getTime() - midnight) / dayMs);
+      shifts.set(`${row.employee_id}|${offset}`, row.template_id ? (row as unknown as PlannedShift & { name: string }) : null);
+      const working = row.employee.is_active && ['ACTIVE', 'ON_LEAVE'].includes(row.employee.employment_status);
+      if (offset === 0 && working) people.set(row.employee_id, { employee: row.employee, pin: enrolled[row.employee_id] ?? null });
+    }
+
+    // Each punch goes to the person's row if it falls in this day's window.
+    const mine = new Map<string, DayPunch[]>();
     for (const punch of punches) {
-      const local = utcToLocal(punch.punched_at, punch.device?.timezone ?? DEFAULT_TIMEZONE);
-      if (local.date !== date) continue;
-      const key = punch.employee_id ?? `pin:${punch.device_pin}`;
-      const person = people.get(key) ?? { employee: punch.employee, pin: punch.device_pin, punches: [] };
-      person.punches.push({
-        id: punch.id,
-        time: local.time,
-        direction: punch.direction,
-        device: punch.device?.name ?? null,
-        source: punch.source,
-      });
-      people.set(key, person);
+      const key = punch.employee?.id ?? `pin:${punch.pin}`;
+      const id = punch.employee?.id;
+      const window = punchWindow(
+        (id && shifts.get(`${id}|-1`)) || null,
+        (id && shifts.get(`${id}|0`)) || null,
+        (id && shifts.get(`${id}|1`)) || null,
+      );
+      const minutes = punch.at / 60;
+      if (minutes < window.from || minutes >= window.to) continue;
+      const { employee, pin, ...dayPunch } = punch;
+      mine.set(key, [...(mine.get(key) ?? []), dayPunch]);
+      people.set(key, { employee: people.get(key)?.employee ?? (employee as Employee | null), pin });
     }
 
     const holidayFor = await this.holidays.forDay(
@@ -85,21 +90,90 @@ export class AttendanceDailyService {
       date,
       [...people.values()].flatMap((p) => (p.employee ? [p.employee] : [])),
     );
+    const local = utcToLocal(new Date(), DEFAULT_TIMEZONE);
+    const now = (Date.parse(`${local.date}T${local.time}Z`) - midnight) / 60_000;
 
     return [...people.entries()]
-      .map(([key, p]) => ({
-        key,
-        device_pin: p.pin,
-        holiday: (p.employee && holidayFor.get(p.employee.id)) ?? null,
-        employee: p.employee && {
-          id: p.employee.id,
-          code: p.employee.employee_id,
-          name: `${p.employee.first_name} ${p.employee.last_name}`,
-          department: p.employee.department?.name ?? null,
-        },
-        ...summarise(p.punches),
-        punches: p.punches,
-      }))
+      .map(([key, p]) => {
+        const own = mine.get(key) ?? [];
+        const holiday = (p.employee && holidayFor.get(p.employee.id)) ?? null;
+        const shift = p.employee ? shifts.get(`${p.employee.id}|0`) : undefined;
+        const { arrival, departure, roles, ...result } = evaluate({
+          shift,
+          holiday: !!holiday,
+          onLeave: p.employee?.employment_status === 'ON_LEAVE',
+          punches: own.map((x) => ({ id: x.id, at: x.at! / 60, direction: x.direction })),
+          now,
+        });
+        const timeOf = (id: string | null) => own.find((x) => x.id === id)?.time ?? null;
+        return {
+          key,
+          device_pin: p.pin,
+          holiday,
+          employee: p.employee && {
+            id: p.employee.id,
+            code: p.employee.employee_id,
+            name: `${p.employee.first_name} ${p.employee.last_name}`,
+            department: p.employee.department?.name ?? null,
+          },
+          shift: shift
+            ? { name: shift.name, start_time: shift.start_time, end_time: shift.end_time, second_start_time: shift.second_start_time, second_end_time: shift.second_end_time }
+            : null,
+          day_off: shift === null,
+          first_in: timeOf(arrival),
+          last_out: timeOf(departure),
+          ...result,
+          // A PIN that matches nobody has no shift to be judged against.
+          status: p.employee ? result.status : null,
+          punches: own.map((x) => ({ ...x, role: roles[x.id] })),
+        };
+      })
       .sort((a, b) => (a.employee?.name ?? '~' + a.device_pin).localeCompare(b.employee?.name ?? '~' + b.device_pin));
+  }
+
+  /** The punches around the date, and everyone's device PIN. */
+  private async load(companyId: string, date: string, middle: number) {
+    // Wide enough for every timezone and for a night shift that ends the next morning.
+    const [rows, enrollments] = await Promise.all([
+      this.prisma.attendancePunch.findMany({
+        where: { company_id: companyId, punched_at: { gte: new Date(middle - 36 * 3600_000), lte: new Date(middle + 36 * 3600_000) } },
+        orderBy: { punched_at: 'asc' },
+        include: {
+          device: { select: { name: true, timezone: true } },
+          employee: {
+            select: {
+              id: true,
+              employee_id: true,
+              first_name: true,
+              last_name: true,
+              department_id: true,
+              work_location: true,
+              employment_status: true,
+              department: { select: { name: true } },
+            },
+          },
+        },
+      }),
+      this.prisma.attendanceEnrollment.findMany({
+        where: { company_id: companyId, OR: [{ end_date: null }, { end_date: { gte: new Date(`${date}T00:00:00Z`) } }] },
+        select: { employee_id: true, device_pin: true },
+      }),
+    ]);
+
+    const midnight = Date.parse(`${date}T00:00:00Z`);
+    const punches = rows.map((punch) => {
+      const local = utcToLocal(punch.punched_at, punch.device?.timezone ?? DEFAULT_TIMEZONE);
+      return {
+        id: punch.id,
+        time: local.time,
+        at: (Date.parse(`${local.date}T${local.time}Z`) - midnight) / 1000,
+        direction: punch.direction,
+        device: punch.device?.name ?? null,
+        source: punch.source,
+        employee: punch.employee,
+        pin: punch.device_pin,
+      };
+    });
+    return { punches, enrolled: Object.fromEntries(enrollments.map((e) => [e.employee_id, e.device_pin])) as Record<string, string> };
   }
 }
