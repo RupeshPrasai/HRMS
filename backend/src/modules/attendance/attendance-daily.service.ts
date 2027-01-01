@@ -5,6 +5,7 @@ import { HolidayService } from '../holiday/holiday.service';
 import { DEFAULT_TIMEZONE, utcToLocal } from './local-day';
 import { leaveFor, Portion } from './leave-day';
 import { evaluate, PlannedShift, assignPunches, punchWindows } from './attendance-status';
+import { summariseMonth } from './month-summary';
 
 export interface DayPunch {
   id: string;
@@ -25,6 +26,22 @@ export interface DayPunch {
   history?: { action: string; detail: string | null; reason: string | null; changed_by: string; created_at: Date }[];
 }
 
+const DAY_MS = 86_400_000;
+const isDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value));
+
+type Service = AttendanceDailyService;
+type DayData = Awaited<ReturnType<Service['load']>> & {
+  roster: Awaited<ReturnType<Service['roster']>>;
+  leaves: Awaited<ReturnType<Service['leaves']>>;
+  /** Holiday name by employee, for the date being read. */
+  holidays: Map<string, string | null>;
+};
+
+/** Everyone whose holidays matter. */
+function peopleIn(punches: { employee: any }[], roster: { employee: any }[]) {
+  return [...new Map([...punches, ...roster].flatMap((x) => (x.employee ? [[x.employee.id, x.employee] as const] : []))).values()];
+}
+
 @Injectable()
 export class AttendanceDailyService {
   constructor(
@@ -37,19 +54,38 @@ export class AttendanceDailyService {
    * the device's clock shows them.
    */
   async day(companyId: string, date: string) {
-    const middle = Date.parse(`${date}T12:00:00Z`);
-    if (!companyId || !/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(middle)) {
-      throw new BadRequestException('companyId and date (YYYY-MM-DD) are required');
-    }
-    const { punches, enrolled } = await cached('daily-punches', { companyId, date }, ['punches', 'devices', 'enrollments', 'people', 'org'], () =>
-      this.load(companyId, date, middle),
+    if (!companyId || !isDate(date)) throw new BadRequestException('companyId and date (YYYY-MM-DD) are required');
+    const raw = await cached('daily-punches', { companyId, date }, ['punches', 'devices', 'enrollments', 'people', 'org'], () =>
+      this.load(companyId, date, date),
     );
-
     // The roster is read every time: it changes by the hour, and "not in yet" depends on the clock.
-    const midnight = Date.parse(`${date}T00:00:00Z`);
-    const dayMs = 86_400_000;
-    const roster = await this.prisma.scheduledShift.findMany({
-      where: { company_id: companyId, date: { gte: new Date(midnight - dayMs), lte: new Date(midnight + dayMs) } },
+    const [roster, leaves] = await Promise.all([this.roster(companyId, date, date), this.leaves(companyId, date, date)]);
+    const holidays = await this.holidays.forDay(companyId, date, peopleIn(raw.punches, roster));
+    return this.rows(date, { ...raw, roster, leaves, holidays });
+  }
+
+  /** Each employee's month: the daily rows of every date up to today, added up. */
+  async month(companyId: string, from: string, to: string) {
+    const days = isDate(from) && isDate(to) ? (Date.parse(to) - Date.parse(from)) / DAY_MS + 1 : 0;
+    if (!companyId || !(days >= 1 && days <= 35)) throw new BadRequestException('companyId, from and to (at most 35 days) are required');
+    const today = utcToLocal(new Date(), DEFAULT_TIMEZONE).date;
+    const dates = Array.from({ length: days }, (_, i) => new Date(Date.parse(from) + i * DAY_MS).toISOString().slice(0, 10)).filter((d) => d <= today);
+    if (!dates.length) return { dates, employees: [] };
+
+    const last = dates[dates.length - 1];
+    const [raw, roster, leaves] = await Promise.all([this.load(companyId, from, last), this.roster(companyId, from, last), this.leaves(companyId, from, last)]);
+    const holidays = await this.holidays.forDays(companyId, dates, peopleIn(raw.punches, roster));
+    const byDate = dates.map((date, i) => ({
+      date,
+      // Someone who has since left still worked, or missed, the days they were rostered for.
+      rows: this.rows(date, { ...raw, roster, leaves, holidays: holidays[i] }, true),
+    }));
+    return { dates, employees: summariseMonth(byDate) };
+  }
+
+  roster(companyId: string, from: string, to: string) {
+    return this.prisma.scheduledShift.findMany({
+      where: { company_id: companyId, date: { gte: new Date(Date.parse(from) - DAY_MS), lte: new Date(Date.parse(to) + DAY_MS) } },
       include: {
         employee: {
           select: {
@@ -66,6 +102,22 @@ export class AttendanceDailyService {
         },
       },
     });
+  }
+
+  leaves(companyId: string, from: string, to: string) {
+    return this.prisma.attendanceLeave.findMany({ where: { company_id: companyId, date: { gte: new Date(from), lte: new Date(to) }, removed_at: null } });
+  }
+
+  /** One date's rows, from data that may cover many dates. */
+  private rows(date: string, data: DayData, includeLeavers = false) {
+    const midnight = Date.parse(`${date}T00:00:00Z`);
+    const dayMs = DAY_MS;
+    const { enrolled } = data;
+    // Wide enough for a night shift that ends the next morning.
+    const punches = data.punches
+      .filter((p) => p.local >= midnight - DAY_MS && p.local < midnight + 2 * DAY_MS)
+      .map(({ local, ...p }) => ({ ...p, at: (local - midnight) / 1000 }));
+    const roster = data.roster.filter((r) => Math.abs(r.date.getTime() - midnight) <= DAY_MS);
 
     type Employee = (typeof roster)[number]['employee'];
     type Rostered = PlannedShift & { name: string; slot: number };
@@ -77,7 +129,7 @@ export class AttendanceDailyService {
       const day = shifts.get(key) ?? [];
       if (row.template_id) day.push(row as unknown as Rostered);
       shifts.set(key, day.sort((a, b) => a.start_time.localeCompare(b.start_time)));
-      const working = row.employee.is_active && ['ACTIVE', 'ON_LEAVE'].includes(row.employee.employment_status);
+      const working = includeLeavers || (row.employee.is_active && ['ACTIVE', 'ON_LEAVE'].includes(row.employee.employment_status));
       if (offset === 0 && working) people.set(row.employee_id, { employee: row.employee, pin: enrolled[row.employee_id] ?? null });
     }
 
@@ -114,15 +166,8 @@ export class AttendanceDailyService {
       });
     }
 
-    const leaves = new Map(
-      (await this.prisma.attendanceLeave.findMany({ where: { company_id: companyId, date: new Date(midnight), removed_at: null } })).map((l) => [l.employee_id, l]),
-    );
-
-    const holidayFor = await this.holidays.forDay(
-      companyId,
-      date,
-      [...people.values()].flatMap((p) => (p.employee ? [p.employee] : [])),
-    );
+    const leaves = new Map(data.leaves.filter((l) => l.date.getTime() === midnight).map((l) => [l.employee_id, l]));
+    const holidayFor = data.holidays;
     const local = utcToLocal(new Date(), DEFAULT_TIMEZONE);
     const now = (Date.parse(`${local.date}T${local.time}Z`) - midnight) / 60_000;
 
@@ -185,12 +230,12 @@ export class AttendanceDailyService {
       .sort((a, b) => (a.employee?.name ?? '~' + a.device_pin).localeCompare(b.employee?.name ?? '~' + b.device_pin));
   }
 
-  /** The punches around the date, and everyone's device PIN. */
-  private async load(companyId: string, date: string, middle: number) {
-    // Wide enough for every timezone and for a night shift that ends the next morning.
+  /** The punches around the dates, and everyone's device PIN. */
+  async load(companyId: string, from: string, to: string) {
+    // Wide enough for every timezone and for night shifts either side.
     const [rows, enrollments] = await Promise.all([
       this.prisma.attendancePunch.findMany({
-        where: { company_id: companyId, punched_at: { gte: new Date(middle - 36 * 3600_000), lte: new Date(middle + 36 * 3600_000) } },
+        where: { company_id: companyId, punched_at: { gte: new Date(Date.parse(from) - 1.5 * DAY_MS), lte: new Date(Date.parse(to) + 2.5 * DAY_MS) } },
         orderBy: { punched_at: 'asc' },
         include: {
           changes: { orderBy: { created_at: 'asc' } },
@@ -210,18 +255,18 @@ export class AttendanceDailyService {
         },
       }),
       this.prisma.attendanceEnrollment.findMany({
-        where: { company_id: companyId, OR: [{ end_date: null }, { end_date: { gte: new Date(`${date}T00:00:00Z`) } }] },
+        where: { company_id: companyId, OR: [{ end_date: null }, { end_date: { gte: new Date(from) } }] },
         select: { employee_id: true, device_pin: true },
       }),
     ]);
 
-    const midnight = Date.parse(`${date}T00:00:00Z`);
     const punches = rows.map((punch) => {
       const local = utcToLocal(punch.punched_at, punch.device?.timezone ?? DEFAULT_TIMEZONE);
       return {
         id: punch.id,
         time: local.time,
-        at: (Date.parse(`${local.date}T${local.time}Z`) - midnight) / 1000,
+        /** The device's clock reading as milliseconds, to be measured from whichever date is asked for. */
+        local: Date.parse(`${local.date}T${local.time}Z`),
         direction: punch.direction,
         device: punch.device?.name ?? null,
         source: punch.source,

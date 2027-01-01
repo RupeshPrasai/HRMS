@@ -20,6 +20,11 @@ export class AttendanceDailyController {
     return this.service.day(companyId, date);
   }
 
+  @Get('month')
+  month(@Query('companyId') companyId: string, @Query('from') from: string, @Query('to') to: string) {
+    return this.service.month(companyId, from, to);
+  }
+
   @Post('leave')
   mark(@Body() dto: MarkLeaveDto, @CurrentUser() user: AuthUser) {
     return this.leaves.mark(dto, user);

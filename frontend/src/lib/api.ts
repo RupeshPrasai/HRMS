@@ -436,6 +436,10 @@ class ApiClient {
     return this.client.get('/attendance/daily', { params: { companyId, date } });
   }
 
+  async getAttendanceMonth(companyId: string, from: string, to: string) {
+    return this.client.get('/attendance/daily/month', { params: { companyId, from, to } });
+  }
+
   async markLeave(data: object) {
     return this.client.post('/attendance/daily/leave', data);
   }

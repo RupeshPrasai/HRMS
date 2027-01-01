@@ -56,6 +56,7 @@ const NAV_ITEMS: NavItem[] = [
     icon: 'clock',
     submenu: [
       { label: 'Daily attendance', href: '/hr/time-attendance/daily' },
+      { label: 'Monthly report', href: '/hr/time-attendance/monthly' },
       { label: 'Shift templates', href: '/hr/time-attendance/templates' },
       { label: 'Assign shifts', href: '/hr/time-attendance/assign' },
       { label: 'Rotations', href: '/hr/time-attendance/rotations' },
