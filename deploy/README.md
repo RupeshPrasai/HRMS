@@ -89,9 +89,20 @@ On each pushing device's record, set **allowed IPs** to the branch's public IP a
 
 ## Database changes
 
-The project has no migration files, so the deploy runs `prisma db push` before swapping containers. A change
-that would drop data makes the deploy stop and the old version keeps running. Apply such a change by hand,
-after a backup. **Back up the database before deploying a schema change.**
+The schema is changed only through the migrations in `backend/prisma/migrations`. The deploy runs
+`prisma migrate deploy` before swapping containers; if a migration fails, the deploy stops and the old version
+keeps running. **Back up the database before deploying a schema change.**
+
+To change the schema, edit `schema.prisma`, then create the migration **against a local database only**:
+
+```bash
+cd backend
+DATABASE_URL=postgresql://USER:PASSWORD@localhost:5432/hrms_dev npx prisma migrate dev --name what_changed
+```
+
+`migrate dev` can offer to reset the database it is pointed at, which deletes everything in it. Never run it,
+`migrate reset` or `db push` against a shared or production database. Commit the migration with the code, and
+read its SQL first: a dropped or renamed column loses data.
 
 Never run `prisma/seed.ts` against production: it deletes all data. It is not in the image.
 

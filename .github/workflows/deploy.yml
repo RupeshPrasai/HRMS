@@ -149,10 +149,10 @@ jobs:
             docker network inspect "$NETWORK" >/dev/null 2>&1 || docker network create "$NETWORK"
             docker network inspect "$DB_NETWORK" >/dev/null 2>&1 || { echo "Docker network $DB_NETWORK not found: is Postgres running?"; exit 1; }
 
-            # Update the database while the old containers still run. Prisma refuses changes that would
-            # lose data; that stops the deploy here and leaves the running version in place.
+            # Apply new migrations while the old containers still run. A migration that fails stops the
+            # deploy here and leaves the running version in place.
             once() { docker run --rm --env-file "$API_ENV" --network "$DB_NETWORK" --add-host=host.docker.internal:host-gateway "$REGISTRY/hrms-api:${SHA}" "$@"; }
-            once prisma db push --skip-generate --schema=./prisma/schema.prisma
+            once prisma migrate deploy --schema=./prisma/schema.prisma
             once node seed/seed-add-employee-form.js
 
             docker stop "$API_NAME" "$WEB_NAME" 2>/dev/null || true

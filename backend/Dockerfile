@@ -8,6 +8,7 @@ COPY package.json package-lock.json ./
 RUN npm ci
 # Only the schema and the safe seed: prisma/seed.ts wipes every table and must not reach a server.
 COPY prisma/schema.prisma prisma/seed-add-employee-form.ts ./prisma/
+COPY prisma/migrations ./prisma/migrations
 COPY tsconfig.json ./
 COPY src ./src
 RUN npx prisma generate \
@@ -26,6 +27,7 @@ COPY --from=build /app/package.json ./
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/seed ./seed
 COPY --from=build /app/prisma/schema.prisma ./prisma/schema.prisma
+COPY --from=build /app/prisma/migrations ./prisma/migrations
 # Employee documents and connector installers live on the server's disk (mounted here).
 RUN mkdir -p uploads releases/connector && chown -R node:node uploads releases
 USER node
