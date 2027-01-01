@@ -436,7 +436,7 @@ class ApiClient {
     return this.client.post('/attendance/daily/punches', data);
   }
 
-  async setPunchIgnored(id: string, data: object) {
+  async changePunch(id: string, data: object) {
     return this.client.patch(`/attendance/daily/punches/${id}`, data);
   }
 

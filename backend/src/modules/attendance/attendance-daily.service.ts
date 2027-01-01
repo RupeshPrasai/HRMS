@@ -19,6 +19,9 @@ export interface DayPunch {
   reason?: string | null;
   /** Set when HR has left this punch out. */
   ignored?: { by: string | null; reason: string | null } | null;
+  /** What HR said it was, and every correction made to it. */
+  set_role?: string | null;
+  history?: { action: string; detail: string | null; reason: string | null; changed_by: string; created_at: Date }[];
 }
 
 @Injectable()
@@ -64,7 +67,7 @@ export class AttendanceDailyService {
     });
 
     type Employee = (typeof roster)[number]['employee'];
-    type Rostered = PlannedShift & { name: string };
+    type Rostered = PlannedShift & { name: string; slot: number };
     const shifts = new Map<string, Rostered[]>(); // empty list = a day off
     const people = new Map<string, { employee: Employee | null; pin: string | null }>();
     for (const row of roster) {
@@ -88,16 +91,23 @@ export class AttendanceDailyService {
       const id = own[0].employee?.id;
       const of = (offset: number) => (id ? (shifts.get(`${id}|${offset}`) ?? []) : []);
       // Ignored punches play no part, but are still listed with the shift they fall in.
-      const used = own.filter((p) => !p.ignored);
-      const assigned = assignPunches(of(-1), of(0), of(1), used.map((p) => ({ id: p.id, at: p.at / 60, direction: p.direction })));
+      // One tied to another day's shift is that day's business.
+      const here = own.filter((p) => !p.for_date || p.for_date === date);
+      const tied = (p: (typeof own)[number]) => {
+        if (!p.for_date) return undefined;
+        const index = p.for_slot ? of(0).findIndex((s) => s.slot === p.for_slot) : 0;
+        return index < 0 ? undefined : index;
+      };
+      const used = here.filter((p) => !p.ignored);
+      const assigned = assignPunches(of(-1), of(0), of(1), used.map((p) => ({ id: p.id, at: p.at / 60, direction: p.direction, shift: tied(p) })));
       const windows = punchWindows(of(-1), of(0), of(1));
-      const indexes = own.map((p) =>
-        p.ignored ? windows.findIndex((w) => p.at / 60 >= w.from && p.at / 60 < w.to) : assigned[used.indexOf(p)],
+      const indexes = here.map((p) =>
+        p.ignored ? (tied(p) ?? windows.findIndex((w) => p.at / 60 >= w.from && p.at / 60 < w.to)) : assigned[used.indexOf(p)],
       );
-      own.forEach((punch, n) => {
+      here.forEach((punch, n) => {
         const index = indexes[n];
         if (index < 0) return;
-        const { employee, pin, ...dayPunch } = punch;
+        const { employee, pin, for_date, for_slot, ...dayPunch } = punch;
         mine.set(`${key}|${index}`, [...(mine.get(`${key}|${index}`) ?? []), dayPunch]);
         people.set(key, { employee: people.get(key)?.employee ?? (employee as Employee | null), pin });
       });
@@ -126,7 +136,7 @@ export class AttendanceDailyService {
           shift,
           holiday: !!holiday,
           onLeave: p.employee?.employment_status === 'ON_LEAVE',
-          punches: counted.map((x) => ({ id: x.id, at: x.at! / 60, direction: x.direction })),
+          punches: counted.map((x) => ({ id: x.id, at: x.at! / 60, direction: x.direction, role: x.set_role })),
           now,
         });
         const timeOf = (id: string | null) => own.find((x) => x.id === id)?.time ?? null;
@@ -142,6 +152,8 @@ export class AttendanceDailyService {
             name: `${p.employee.first_name} ${p.employee.last_name}`,
             department: p.employee.department?.name ?? null,
           },
+          shift_slot: shift?.slot ?? null,
+          has_breaks: !!shift && (!!shift.second_start_time || !!shift.breaks?.length),
           shift: shift
             ? { name: shift.name, start_time: shift.start_time, end_time: shift.end_time, second_start_time: shift.second_start_time, second_end_time: shift.second_end_time }
             : null,
@@ -165,6 +177,7 @@ export class AttendanceDailyService {
         where: { company_id: companyId, punched_at: { gte: new Date(middle - 36 * 3600_000), lte: new Date(middle + 36 * 3600_000) } },
         orderBy: { punched_at: 'asc' },
         include: {
+          changes: { orderBy: { created_at: 'asc' } },
           device: { select: { name: true, timezone: true } },
           employee: {
             select: {
@@ -197,6 +210,10 @@ export class AttendanceDailyService {
         device: punch.device?.name ?? null,
         source: punch.source,
         added_by: punch.added_by,
+        set_role: punch.role,
+        for_date: punch.for_date,
+        for_slot: punch.for_slot,
+        history: punch.changes.map(({ action, detail, reason, changed_by, created_at }) => ({ action, detail, reason, changed_by, created_at })),
         reason: punch.reason,
         ignored: punch.ignored_at ? { by: punch.ignored_by, reason: punch.ignored_reason } : null,
         employee: punch.employee,

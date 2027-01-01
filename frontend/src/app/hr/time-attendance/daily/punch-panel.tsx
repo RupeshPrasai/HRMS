@@ -14,10 +14,20 @@ export interface Punch {
   added_by?: string | null;
   reason?: string | null;
   ignored?: { by: string | null; reason: string | null } | null;
+  set_role?: string | null;
+  history?: { action: string; detail: string | null; reason: string | null; changed_by: string; created_at: string }[];
 }
 
 const DIRECTION: Record<string, string> = { IN: 'Check-in', OUT: 'Check-out', UNKNOWN: 'Not pressed' };
 const ROLE = { CHECK_IN: 'Check-in', BREAK_OUT: 'Break out', BREAK_IN: 'Break in', CHECK_OUT: 'Check-out', REPEAT: 'Repeat, ignored', EXTRA: 'Not used' };
+const TYPES = [
+  ['CHECK_IN', 'Check-in'],
+  ['BREAK_OUT', 'Break out'],
+  ['BREAK_IN', 'Break in'],
+  ['CHECK_OUT', 'Check-out'],
+] as const;
+const typeName = (role: string | null) => TYPES.find(([key]) => key === role)?.[1] ?? 'automatic';
+const ACTION: Record<string, string> = { ADDED: 'Added', IGNORED: 'Ignored', RESTORED: 'Restored', TYPE_CHANGED: 'Type set to' };
 const input = 'w-full px-3 py-2 border border-gray-300 rounded-md bg-white text-sm';
 const link = 'text-xs font-semibold text-indigo-600 hover:underline';
 
@@ -27,13 +37,18 @@ interface Props {
   employeeId: string | null;
   date: string;
   punches: Punch[];
+  /** The shift of the row that is open, so a correction stays with it. */
+  slot: number | null;
+  hasBreaks: boolean;
+  missing: string[];
   onChanged: () => void;
 }
 
 /** One person's punches, with the means to put them right. */
-export default function PunchPanel({ companyId, employeeId, date, punches, onChanged }: Props) {
+export default function PunchPanel({ companyId, employeeId, date, punches, slot, hasBreaks, missing, onChanged }: Props) {
   const [adding, setAdding] = useState(false);
-  const [ignoring, setIgnoring] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ id: string; action: 'IGNORE' | 'SET_TYPE' } | null>(null);
+  const [role, setRole] = useState('');
   const [day, setDay] = useState(date);
   const [time, setTime] = useState('');
   const [reason, setReason] = useState('');
@@ -42,7 +57,8 @@ export default function PunchPanel({ companyId, employeeId, date, punches, onCha
 
   const reset = () => {
     setAdding(false);
-    setIgnoring(null);
+    setEditing(null);
+    setRole('');
     setTime('');
     setReason('');
     setError('');
@@ -64,14 +80,25 @@ export default function PunchPanel({ companyId, employeeId, date, punches, onCha
   const add = (e: FormEvent) => {
     e.preventDefault();
     if (!time || !reason.trim()) return setError('Enter the time and a reason.');
-    void save(() => apiClient.addPunch({ company_id: companyId, employee_id: employeeId, date: day, time, reason }));
+    void save(() => apiClient.addPunch({ company_id: companyId, employee_id: employeeId, date: day, time, reason, role: role || null, for_date: date, for_slot: slot }));
   };
 
-  const ignore = (e: FormEvent) => {
+  const change = (e: FormEvent) => {
     e.preventDefault();
     if (!reason.trim()) return setError('Give a reason.');
-    void save(() => apiClient.setPunchIgnored(ignoring!, { company_id: companyId, ignored: true, reason }));
+    const { id, action } = editing!;
+    void save(() => apiClient.changePunch(id, { company_id: companyId, action, reason, role: role || null, for_date: date, for_slot: slot }));
   };
+
+  // Breaks are only offered on a shift that has them.
+  const typeField = (
+    <select className={input} value={role} onChange={(e) => setRole(e.target.value)} aria-label="Punch type">
+      <option value="">Work it out from the time</option>
+      {TYPES.filter(([key]) => hasBreaks || !key.startsWith('BREAK')).map(([key, title]) => (
+        <option key={key} value={key}>{title}</option>
+      ))}
+    </select>
+  );
 
   const reasonField = <input className={input} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} placeholder="Reason" aria-label="Reason" />;
   const buttons = (title: string) => (
@@ -94,17 +121,26 @@ export default function PunchPanel({ companyId, employeeId, date, punches, onCha
                 <span className="block text-xs text-gray-500">{p.source === 'MANUAL' ? `Added by ${p.added_by ?? 'hand'}` : (p.device ?? 'Removed device')}</span>
               </span>
             </div>
-            {p.reason && <p className="text-xs text-gray-500">Added: {p.reason}</p>}
-            {p.ignored && <p className="text-xs text-gray-500">Ignored by {p.ignored.by}: {p.ignored.reason}</p>}
+            {p.history?.map((h, i) => (
+              <p key={i} className="text-xs text-gray-500">
+                {ACTION[h.action]}{h.action === 'TYPE_CHANGED' ? ` ${typeName(h.detail)}` : ''} by {h.changed_by}{h.reason && `: ${h.reason}`}
+              </p>
+            ))}
             {p.ignored ? (
-              <button type="button" className={link} disabled={saving} onClick={() => save(() => apiClient.setPunchIgnored(p.id, { company_id: companyId, ignored: false }))}>Restore</button>
-            ) : ignoring === p.id ? (
-              <form onSubmit={ignore} className="mt-2 space-y-2">
+              <button type="button" className={link} disabled={saving} onClick={() => save(() => apiClient.changePunch(p.id, { company_id: companyId, action: 'RESTORE' }))}>Restore</button>
+            ) : editing?.id === p.id ? (
+              <form onSubmit={change} className="mt-2 space-y-2">
+                {editing.action === 'SET_TYPE' && typeField}
                 {reasonField}
-                {buttons('Ignore punch')}
+                {buttons(editing.action === 'SET_TYPE' ? 'Change type' : 'Ignore punch')}
               </form>
             ) : (
-              <button type="button" className={link} onClick={() => { reset(); setIgnoring(p.id); }}>Ignore</button>
+              <div className="flex gap-3">
+                {employeeId && (
+                  <button type="button" className={link} onClick={() => { reset(); setRole(p.set_role ?? ''); setEditing({ id: p.id, action: 'SET_TYPE' }); }}>Change type</button>
+                )}
+                <button type="button" className={link} onClick={() => { reset(); setEditing({ id: p.id, action: 'IGNORE' }); }}>Ignore</button>
+              </div>
             )}
           </li>
         ))}
@@ -118,11 +154,12 @@ export default function PunchPanel({ companyId, employeeId, date, punches, onCha
             <p className="text-sm font-semibold text-gray-900">Add a punch</p>
             <DatePicker value={day} onChange={(iso) => setDay(iso || date)} className={input} />
             <input type="time" className={input} value={time} onChange={(e) => setTime(e.target.value)} aria-label="Time" />
+            {typeField}
             {reasonField}
             {buttons('Add punch')}
           </form>
         ) : (
-          <button type="button" className="w-full px-3 py-2 rounded-md border border-indigo-600 text-sm font-semibold text-indigo-700 hover:bg-indigo-50" onClick={() => { reset(); setDay(date); setAdding(true); }}>
+          <button type="button" className="w-full px-3 py-2 rounded-md border border-indigo-600 text-sm font-semibold text-indigo-700 hover:bg-indigo-50" onClick={() => { reset(); setDay(date); setRole(TYPES.find(([key]) => missing.includes(key))?.[0] ?? ''); setAdding(true); }}>
             + Add a punch
           </button>
         ))}

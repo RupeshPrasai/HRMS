@@ -62,6 +62,17 @@ describe('reading a day of punches', () => {
     expect(read(['08:00', '12:00'], '23:00', split)).toMatchObject({ out: '12:00', worked: 240 });
   });
 
+  it('takes what HR has named as fact', () => {
+    const named = (...list: [string, string?][]) => {
+      const r = readPunches(list.map(([t, role]) => ({ id: t, at: at(t), direction: 'UNKNOWN', role })), shift, at('20:00'));
+      return { in: r.arrival?.id ?? null, out: r.departure?.id ?? null, missing: r.missing };
+    };
+    expect(named(['09:00'], ['13:00', 'BREAK_OUT'])).toEqual({ in: '09:00', out: null, missing: ['BREAK_IN', 'CHECK_OUT'] });
+    expect(named(['13:00', 'CHECK_IN'], ['17:00'])).toEqual({ in: '13:00', out: '17:00', missing: [] });
+    expect(named(['09:00', 'CHECK_OUT'])).toEqual({ in: null, out: '09:00', missing: ['CHECK_IN'] });
+    expect(named(['09:00'], ['14:00', 'BREAK_IN'], ['17:00'])).toEqual({ in: '09:00', out: '17:00', missing: ['BREAK_OUT'] });
+  });
+
   it('expects no break punches on a shift without breaks', () => {
     const plain = { ...shift, breaks: [] };
     expect(read(['09:00', '13:00', '17:00'], '20:00', plain)).toMatchObject({ in: '09:00', out: '17:00', missing: [], onBreak: false, worked: 480 });

@@ -66,12 +66,13 @@ const CLOSE_SHIFTS = 120;
  */
 export function assignPunches(previous: PlannedShift[], current: PlannedShift[], next: PlannedShift[], punches: Punch[]) {
   const windows = punchWindows(previous, current, next);
-  const result = punches.map((p) => windows.findIndex((w) => p.at >= w.from && p.at < w.to));
+  // A punch tied to a shift goes there whatever its time.
+  const result = punches.map((p) => p.shift ?? windows.findIndex((w) => p.at >= w.from && p.at < w.to));
 
   for (let i = 0; i + 1 < current.length; i++) {
     const end = span(current[i]).end;
     const start = span(current[i + 1]).start;
-    const changeover = punches.flatMap((p, n) => (p.at >= end && p.at <= start ? [n] : []));
+    const changeover = punches.flatMap((p, n) => (p.shift === undefined && p.at >= end && p.at <= start ? [n] : []));
     if (!changeover.length) continue;
 
     const before = punches.filter((p, n) => result[n] === i && p.at < end);

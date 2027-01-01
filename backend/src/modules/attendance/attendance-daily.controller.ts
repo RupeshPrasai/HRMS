@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Access, CurrentUser } from '@/common/auth/decorators';
 import type { AuthUser } from '@/common/auth/auth-user';
 import { AttendanceDailyService } from './attendance-daily.service';
-import { AddPunchDto, IgnorePunchDto } from './dto/punch-correction.dto';
+import { AddPunchDto, ChangePunchDto } from './dto/punch-correction.dto';
 import { PunchCorrectionService } from './punch-correction.service';
 
 @ApiTags('Attendance records')
@@ -24,7 +24,7 @@ export class AttendanceDailyController {
   }
 
   @Patch('punches/:id')
-  ignore(@Param('id') id: string, @Body() dto: IgnorePunchDto, @CurrentUser() user: AuthUser) {
-    return this.corrections.setIgnored(id, dto, user);
+  change(@Param('id') id: string, @Body() dto: ChangePunchDto, @CurrentUser() user: AuthUser) {
+    return this.corrections.change(id, dto, user);
   }
 }

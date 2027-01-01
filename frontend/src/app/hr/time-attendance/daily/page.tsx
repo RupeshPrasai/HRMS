@@ -33,6 +33,8 @@ interface Row {
   device_pin: string | null;
   shift_number: number;
   shift_count: number;
+  shift_slot: number | null;
+  has_breaks: boolean;
   status: Status | null;
   flags: {
     late: number;
@@ -262,7 +264,7 @@ export default function DailyAttendancePage() {
               <button onClick={() => setSelected(null)} aria-label="Close" className="text-gray-500 hover:text-gray-900">✕</button>
             </div>
             {/* Keyed so a half-filled form never carries over to another person. */}
-            <PunchPanel key={person.key} companyId={companyId!} employeeId={person.employee?.id ?? null} date={date} punches={person.punches} onChanged={() => load(true)} />
+            <PunchPanel key={person.key} companyId={companyId!} employeeId={person.employee?.id ?? null} date={date} punches={person.punches} slot={person.shift_slot} hasBreaks={person.has_breaks} missing={person.flags.missing} onChanged={() => load(true)} />
           </aside>
         )}
       </div>

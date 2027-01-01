@@ -1226,6 +1226,11 @@ model AttendancePunch {
   ignored_at  DateTime?                // set = left out of attendance
   ignored_by  String?
   ignored_reason String?
+  // Set by HR; empty = read from the time.
+  role        String?                  // CHECK_IN, BREAK_OUT, BREAK_IN, CHECK_OUT
+  for_date    String?                  // the roster day it belongs to, YYYY-MM-DD
+  for_slot    Int?                     // and which shift of that day
+  changes     AttendancePunchChange[]
   created_at  DateTime  @default(now())
 
   company     Company   @relation(fields: [company_id], references: [id], onDelete: Cascade)
@@ -1501,4 +1506,21 @@ model ScheduledShift {
   @@unique([employee_id, date, slot])
   @@index([company_id, date])
   @@map("scheduled_shifts")
+}
+
+/// Every correction made to a punch. Rows are only ever added.
+model AttendancePunchChange {
+  id         String   @id @default(cuid())
+  company_id String
+  punch_id   String
+  action     String   // ADDED, IGNORED, RESTORED, TYPE_CHANGED
+  detail     String?  // the type chosen
+  reason     String?
+  changed_by String
+  created_at DateTime @default(now())
+
+  punch AttendancePunch @relation(fields: [punch_id], references: [id], onDelete: Cascade)
+
+  @@index([punch_id])
+  @@map("attendance_punch_changes")
 }

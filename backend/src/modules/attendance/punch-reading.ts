@@ -8,6 +8,10 @@ export interface Punch {
   id: string;
   at: number;
   direction: string;
+  /** What HR said it was; taken as fact. */
+  role?: string | null;
+  /** The shift of the day it was tied to, counting from 0. */
+  shift?: number;
 }
 
 export type Role = 'CHECK_IN' | 'BREAK_OUT' | 'BREAK_IN' | 'CHECK_OUT' | 'REPEAT' | 'EXTRA';
@@ -73,8 +77,13 @@ export function readPunches(punches: Punch[], shift: PlannedShift | null | undef
   const missing: Missing[] = [];
   const list: Punch[] = [];
   for (const punch of [...punches].sort((a, b) => a.at - b.at)) {
-    if (list.length && punch.at - list[list.length - 1].at < REPEAT) roles[punch.id] = 'REPEAT';
-    else list.push(punch);
+    const last = list[list.length - 1];
+    if (!last || punch.at - last.at >= REPEAT || (punch.role && last.role)) list.push(punch);
+    else if (punch.role) {
+      // Of two taps, the one HR has named is kept.
+      roles[last.id] = 'REPEAT';
+      list[list.length - 1] = punch;
+    } else roles[punch.id] = 'REPEAT';
   }
 
   const p = shift ? plan(shift) : null;
@@ -104,6 +113,15 @@ export function readPunches(punches: Punch[], shift: PlannedShift | null | undef
       else if (departure && p && atBreak(departure.at, p.end) && (count >= 3 || now < p.end || !arrival)) departure = null;
     }
   }
+  // What HR has named overrides what the times suggest.
+  const namedIn = list.find((x) => x.role === 'CHECK_IN');
+  const namedOut = [...list].reverse().find((x) => x.role === 'CHECK_OUT');
+  if (namedIn) arrival = namedIn;
+  else if (arrival?.role) arrival = null;
+  if (namedOut) departure = namedOut;
+  else if (departure?.role) departure = null;
+  if (departure && departure === arrival) departure = null;
+
   if (arrival) roles[arrival.id] = 'CHECK_IN';
   if (departure) roles[departure.id] = 'CHECK_OUT';
 
@@ -111,22 +129,52 @@ export function readPunches(punches: Punch[], shift: PlannedShift | null | undef
   const between = list.filter((x) => x !== arrival && x !== departure);
   const gaps: [number, number][] = [];
   let onBreak = false;
-  for (let i = 0; i + 1 < between.length; i += 2) {
-    roles[between[i].id] = 'BREAK_OUT';
-    roles[between[i + 1].id] = 'BREAK_IN';
-    gaps.push([between[i].at, between[i + 1].at]);
-  }
-  // A shift with no breaks expects nothing in between, so an odd punch there is just not used.
-  if (between.length % 2 && p && !p.breaks.length) roles[between[between.length - 1].id] = 'EXTRA';
-  else if (between.length % 2) {
-    const lone = between[between.length - 1];
-    const nearest = p?.breaks.slice().sort((a, b) => Math.min(Math.abs(lone.at - a.from), Math.abs(lone.at - a.to)) - Math.min(Math.abs(lone.at - b.from), Math.abs(lone.at - b.to)))[0];
-    const returning = !!nearest && Math.abs(lone.at - nearest.to) < Math.abs(lone.at - nearest.from);
-    roles[lone.id] = returning ? 'BREAK_IN' : 'BREAK_OUT';
-    if (!p) missing.push('PUNCH');
-    else if (returning) missing.push('BREAK_OUT');
-    else if (!departure && now <= (nearest?.to ?? p.end) + NEAR) onBreak = true;
+  const nearestBreak = (at: number) => {
+    const off = (b: Break) => Math.min(Math.abs(at - b.from), Math.abs(at - b.to));
+    return p?.breaks.slice().sort((a, b) => off(a) - off(b))[0];
+  };
+  const isReturn = (at: number) => {
+    const b = nearestBreak(at);
+    return !!b && Math.abs(at - b.to) < Math.abs(at - b.from);
+  };
+  /** An "out" with no "in" after it: still away, or a punch is missing. */
+  const stillOut = (at: number) => {
+    if (!departure && p && now <= (nearestBreak(at)?.to ?? p.end) + NEAR) onBreak = true;
     else missing.push('BREAK_IN');
+  };
+  if (between.some((x) => x.role)) {
+    // Some are named, so pair each "out" with the next "in" instead of going by position.
+    let out: Punch | null = null;
+    for (const x of between) {
+      const back = x.role ? x.role === 'BREAK_IN' : !!out || isReturn(x.at);
+      roles[x.id] = back ? 'BREAK_IN' : 'BREAK_OUT';
+      if (!back) {
+        if (out) missing.push('BREAK_IN');
+        out = x;
+      } else if (out) {
+        gaps.push([out.at, x.at]);
+        out = null;
+      } else missing.push('BREAK_OUT');
+    }
+    if (out) stillOut(out.at);
+  } else {
+    for (let i = 0; i + 1 < between.length; i += 2) {
+      roles[between[i].id] = 'BREAK_OUT';
+      roles[between[i + 1].id] = 'BREAK_IN';
+      gaps.push([between[i].at, between[i + 1].at]);
+    }
+    if (between.length % 2) {
+      const lone = between[between.length - 1];
+      // A shift with no breaks expects nothing in between, so an odd punch there is just not used.
+      if (p && !p.breaks.length) roles[lone.id] = 'EXTRA';
+      else {
+        const returning = isReturn(lone.at);
+        roles[lone.id] = returning ? 'BREAK_IN' : 'BREAK_OUT';
+        if (!p) missing.push('PUNCH');
+        else if (returning) missing.push('BREAK_OUT');
+        else stillOut(lone.at);
+      }
+    }
   }
   if (count && !arrival) missing.unshift('CHECK_IN');
   if (p && count && !departure && now > p.end + CHECKOUT_GRACE) missing.push('CHECK_OUT');
