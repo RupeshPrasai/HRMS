@@ -375,6 +375,10 @@ class ApiClient {
     return this.client.patch(`/attendance/rotations/${id}`, data);
   }
 
+  async setRotationActive(id: string, isActive: boolean) {
+    return this.client.patch(`/attendance/rotations/${id}/status`, { is_active: isActive });
+  }
+
   async getShiftAssignments(companyId: string) {
     return this.client.get('/attendance/shift-assignments', { params: { companyId } });
   }
@@ -430,6 +434,14 @@ class ApiClient {
 
   async getAttendanceDay(companyId: string, date: string) {
     return this.client.get('/attendance/daily', { params: { companyId, date } });
+  }
+
+  async markLeave(data: object) {
+    return this.client.post('/attendance/daily/leave', data);
+  }
+
+  async removeLeave(id: string, companyId: string) {
+    return this.client.delete(`/attendance/daily/leave/${id}`, { params: { companyId } });
   }
 
   async addPunch(data: object) {

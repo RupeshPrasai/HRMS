@@ -4,6 +4,8 @@
  * before, 1440 and above the day after.
  */
 
+import type { ShiftLeave } from './leave-day';
+import { workingTime } from './leave-day';
 import { plan, Punch, readPunches, REPEAT } from './punch-reading';
 
 export interface PlannedShift {
@@ -101,10 +103,16 @@ interface Input {
   onLeave: boolean;
   punches: Punch[];
   now: number;
+  /** Approved leave covering some or all of this shift. */
+  leave?: ShiftLeave;
 }
 
-export function evaluate({ shift, holiday, onLeave, punches, now }: Input) {
-  const read = readPunches(punches, shift, now);
+/** Punching this far into the leave half is worth pointing out. */
+const INTO_LEAVE = 30;
+
+export function evaluate({ shift, holiday, onLeave, punches, now, leave }: Input) {
+  const hours = shift && typeof leave === 'object' ? leave : undefined;
+  const read = readPunches(punches, shift, now, hours);
   const flags = {
     late: 0,
     left_early: 0,
@@ -114,6 +122,7 @@ export function evaluate({ shift, holiday, onLeave, punches, now }: Input) {
     long_break: read.long_break,
     away: read.away,
     missing: read.missing,
+    worked_on_leave: false,
   };
   const result = {
     status: 'UNSCHEDULED' as Status,
@@ -127,14 +136,34 @@ export function evaluate({ shift, holiday, onLeave, punches, now }: Input) {
   };
   const came = punches.length > 0;
 
+  // A whole day (or shift) of leave: nothing is expected, and any punches are for HR to look at.
+  if (leave === 'FULL' && shift !== null) {
+    result.status = 'LEAVE';
+    result.expected_minutes = shift ? 0 : null;
+    flags.worked_on_leave = came;
+    flags.missing = [];
+    flags.on_break = false;
+    flags.long_break = 0;
+    flags.away = 0;
+    return result;
+  }
+
   if (!shift) {
     if (came) result.status = 'PRESENT';
     else if (shift === null) result.status = holiday ? 'HOLIDAY' : 'OFF';
     return result;
   }
 
-  const p = plan(shift);
-  const { start, end } = p;
+  // With half a day of leave, lateness and leaving early are judged against the half worked.
+  const usual = plan(shift);
+  const { start, end } = hours ?? usual;
+  if (hours) {
+    const inside = (from: number, to: number) => workingTime(shift).reduce((sum, [a, b]) => sum + Math.max(0, Math.min(b, to) - Math.max(a, from)), 0);
+    result.expected_minutes = Math.round((shift.counted_minutes * inside(start, end)) / (inside(usual.start, usual.end) || 1));
+    flags.worked_on_leave =
+      (!!read.arrival && start > usual.start && read.arrival.at < start - INTO_LEAVE) ||
+      (!!read.departure && end < usual.end && read.departure.at > end + INTO_LEAVE);
+  }
   if (!came) {
     if (onLeave) result.status = 'LEAVE';
     else if (now < start + (shift.late_after_minutes ?? 0)) result.status = 'UPCOMING';
@@ -147,13 +176,14 @@ export function evaluate({ shift, holiday, onLeave, punches, now }: Input) {
   if (read.arrival) {
     const after = Math.floor(read.arrival.at) - start;
     if (after > (shift.late_after_minutes ?? 0)) flags.late = after;
-    if (shift.early_start_minutes != null && -after > shift.early_start_minutes) flags.early = -after;
+    // Coming or staying into the leave half is not overtime.
+    if (start === usual.start && shift.early_start_minutes != null && -after > shift.early_start_minutes) flags.early = -after;
   }
   // Judged only once the shift is over, so a punch going out to lunch is not an early departure.
   if (read.departure && now >= end) {
     const before = end - Math.floor(read.departure.at);
     if (before > (shift.left_early_minutes ?? 0)) flags.left_early = before;
-    if (shift.stayed_late_minutes != null && -before > shift.stayed_late_minutes) flags.stayed_late = -before;
+    if (end === usual.end && shift.stayed_late_minutes != null && -before > shift.stayed_late_minutes) flags.stayed_late = -before;
   }
   return result;
 }

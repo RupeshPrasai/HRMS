@@ -95,6 +95,11 @@ export class RotationController {
   update(@Param('id') id: string, @Body() dto: RotationDto) {
     return this.service.updateRotation(id, dto);
   }
+
+  @Patch(':id/status')
+  setActive(@Param('id') id: string, @Body() dto: ShiftStatusDto) {
+    return this.service.setRotationActive(id, dto.is_active);
+  }
 }
 
 @ApiTags('Shift assignments')

@@ -38,6 +38,19 @@ export class AssignmentService {
     return row;
   }
 
+  /** Switching one off stops new assignments; people already on it keep following it. */
+  async setRotationActive(id: string, active: boolean) {
+    const current = await this.prisma.rotationPattern.findFirst({ where: { id } });
+    if (!current) throw new NotFoundException('Rotation not found');
+    if (active) {
+      const wanted = [...new Set(current.days.filter(Boolean))];
+      const usable = await this.prisma.shiftTemplate.count({ where: { id: { in: wanted }, company_id: current.company_id, is_active: true, removed_at: null } });
+      if (usable !== wanted.length) throw new BadRequestException('A day uses a shift that is inactive. Edit the rotation first.');
+    }
+    await this.prisma.rotationPattern.update({ where: { id }, data: { is_active: active } });
+    return { id, is_active: active };
+  }
+
   private async checkRotation(dto: RotationDto, id?: string) {
     const name = dto.name.trim();
     if (!name) throw new BadRequestException('Enter a rotation name.');

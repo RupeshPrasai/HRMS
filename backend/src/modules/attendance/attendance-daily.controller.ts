@@ -1,21 +1,33 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Access, CurrentUser } from '@/common/auth/decorators';
 import type { AuthUser } from '@/common/auth/auth-user';
 import { AttendanceDailyService } from './attendance-daily.service';
 import { AddPunchDto, ChangePunchDto } from './dto/punch-correction.dto';
 import { PunchCorrectionService } from './punch-correction.service';
+import { MarkLeaveDto } from './dto/leave.dto';
+import { LeaveService } from './leave.service';
 
 @ApiTags('Attendance records')
 @ApiBearerAuth()
 @Access('ATTENDANCE')
 @Controller('attendance/daily')
 export class AttendanceDailyController {
-  constructor(private readonly service: AttendanceDailyService, private readonly corrections: PunchCorrectionService) {}
+  constructor(private readonly service: AttendanceDailyService, private readonly corrections: PunchCorrectionService, private readonly leaves: LeaveService) {}
 
   @Get()
   day(@Query('companyId') companyId: string, @Query('date') date: string) {
     return this.service.day(companyId, date);
+  }
+
+  @Post('leave')
+  mark(@Body() dto: MarkLeaveDto, @CurrentUser() user: AuthUser) {
+    return this.leaves.mark(dto, user);
+  }
+
+  @Delete('leave/:id')
+  unmark(@Param('id') id: string, @Query('companyId') companyId: string, @CurrentUser() user: AuthUser) {
+    return this.leaves.remove(id, companyId, user);
   }
 
   @Post('punches')

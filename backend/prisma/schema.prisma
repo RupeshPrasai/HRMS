@@ -738,6 +738,7 @@ model Employee {
   @@index([department_id])
   @@index([employment_status])
   @@map("employees")
+  leaves            AttendanceLeave[]
 }
 
 model EmploymentHistory {
@@ -1523,4 +1524,25 @@ model AttendancePunchChange {
 
   @@index([punch_id])
   @@map("attendance_punch_changes")
+}
+
+/// A day (or half of it) HR has marked as leave, until a leave module exists. Removed rows are kept.
+model AttendanceLeave {
+  id          String    @id @default(cuid())
+  company_id  String
+  employee_id String
+  date        DateTime // at UTC midnight
+  portion     String // FULL, FIRST_HALF, SECOND_HALF
+  leave_type  String?
+  reason      String
+  created_by  String
+  created_at  DateTime  @default(now())
+  removed_at  DateTime?
+  removed_by  String?
+
+  employee Employee @relation(fields: [employee_id], references: [id], onDelete: Cascade)
+
+  @@index([company_id, date])
+  @@index([employee_id, date])
+  @@map("attendance_leaves")
 }

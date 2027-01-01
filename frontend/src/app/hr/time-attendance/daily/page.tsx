@@ -9,6 +9,7 @@ import { appliesToText, Holiday } from '@/lib/holidays';
 import { can, useAuthStore } from '@/stores/authStore';
 import DataTable from '@/components/DataTable';
 import PunchPanel, { Punch } from './punch-panel';
+import LeaveSection, { Leave, PORTION } from './leave-section';
 
 
 type Status = 'PRESENT' | 'ABSENT' | 'NOT_IN' | 'UPCOMING' | 'OFF' | 'HOLIDAY' | 'LEAVE' | 'UNSCHEDULED';
@@ -35,6 +36,8 @@ interface Row {
   shift_count: number;
   shift_slot: number | null;
   has_breaks: boolean;
+  leave: Leave | null;
+  without_leave: { status: Status; late: number; left_early: number } | null;
   status: Status | null;
   flags: {
     late: number;
@@ -45,6 +48,7 @@ interface Row {
     long_break: number;
     away: number;
     missing: Missing[];
+    worked_on_leave: boolean;
   };
   break_minutes: number | null;
   shift: { name: string; start_time: string; end_time: string; second_start_time: string | null; second_end_time: string | null } | null;
@@ -76,6 +80,8 @@ const mins = (m: number) => (m < 60 ? `${m} min` : hours(m));
 function badges(r: Row) {
   if (!r.status) return <span className="text-gray-400">—</span>;
   const notes: [string, string][] = [];
+  if (r.leave && r.leave.portion !== 'FULL') notes.push([`${PORTION[r.leave.portion]} leave`, 'bg-purple-100 text-purple-800']);
+  if (r.flags.worked_on_leave) notes.push(['Worked on leave', 'bg-red-100 text-red-800']);
   if (r.flags.on_break) notes.push(['On break', 'bg-sky-100 text-sky-800']);
   for (const m of r.flags.missing) notes.push([MISSING[m], 'bg-red-100 text-red-800']);
   if (r.flags.long_break) notes.push([`Long break +${mins(r.flags.long_break)}`, 'bg-amber-100 text-amber-800']);
@@ -263,6 +269,22 @@ export default function DailyAttendancePage() {
               <h2 className="font-bold text-gray-900">{person.employee?.name ?? `PIN ${person.device_pin}`}</h2>
               <button onClick={() => setSelected(null)} aria-label="Close" className="text-gray-500 hover:text-gray-900">✕</button>
             </div>
+            {person.employee && (
+              <LeaveSection
+                key={person.key}
+                companyId={companyId!}
+                employeeId={person.employee.id}
+                date={date}
+                leave={person.leave}
+                usual={
+                  person.without_leave &&
+                  [STATUS[person.without_leave.status][0], person.without_leave.late > 0 && `late ${mins(person.without_leave.late)}`, person.without_leave.left_early > 0 && `left early ${mins(person.without_leave.left_early)}`]
+                    .filter(Boolean)
+                    .join(', ')
+                }
+                onChanged={() => load(true)}
+              />
+            )}
             {/* Keyed so a half-filled form never carries over to another person. */}
             <PunchPanel key={person.key} companyId={companyId!} employeeId={person.employee?.id ?? null} date={date} punches={person.punches} slot={person.shift_slot} hasBreaks={person.has_breaks} missing={person.flags.missing} onChanged={() => load(true)} />
           </aside>

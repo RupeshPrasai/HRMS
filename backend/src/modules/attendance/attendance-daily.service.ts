@@ -3,6 +3,7 @@ import { PrismaService } from '@/common/database/prisma.service';
 import { cached } from '@/common/cache/cache';
 import { HolidayService } from '../holiday/holiday.service';
 import { DEFAULT_TIMEZONE, utcToLocal } from './local-day';
+import { leaveFor, Portion } from './leave-day';
 import { evaluate, PlannedShift, assignPunches, punchWindows } from './attendance-status';
 
 export interface DayPunch {
@@ -113,6 +114,10 @@ export class AttendanceDailyService {
       });
     }
 
+    const leaves = new Map(
+      (await this.prisma.attendanceLeave.findMany({ where: { company_id: companyId, date: new Date(midnight), removed_at: null } })).map((l) => [l.employee_id, l]),
+    );
+
     const holidayFor = await this.holidays.forDay(
       companyId,
       date,
@@ -132,13 +137,22 @@ export class AttendanceDailyService {
         const holiday = (p.employee && holidayFor.get(p.employee.id)) ?? null;
         // undefined = nothing rostered, null = a day off.
         const shift = day && (day[index] ?? null);
-        const { arrival, departure, roles, ...result } = evaluate({
+        const leave = (p.employee && leaves.get(p.employee.id)) || null;
+        const covered = leave ? leaveFor(day?.length ? day : [], leave.portion as Portion)[index] : undefined;
+        const input = {
           shift,
           holiday: !!holiday,
           onLeave: p.employee?.employment_status === 'ON_LEAVE',
           punches: counted.map((x) => ({ id: x.id, at: x.at! / 60, direction: x.direction, role: x.set_role })),
           now,
+        };
+        const { arrival, departure, roles, ...result } = evaluate({
+          ...input,
+          // Nothing rostered: a full day of leave still shows as leave.
+          leave: covered ?? (leave?.portion === 'FULL' && !day?.length ? 'FULL' : undefined),
         });
+        // What the punches alone would have said, so the change leave made can be seen.
+        const usual = leave ? evaluate(input) : null;
         const timeOf = (id: string | null) => own.find((x) => x.id === id)?.time ?? null;
         return {
           key: `${key}|${index}`,
@@ -158,6 +172,8 @@ export class AttendanceDailyService {
             ? { name: shift.name, start_time: shift.start_time, end_time: shift.end_time, second_start_time: shift.second_start_time, second_end_time: shift.second_end_time }
             : null,
           day_off: shift === null,
+          leave: leave && { id: leave.id, portion: leave.portion, leave_type: leave.leave_type, reason: leave.reason, created_by: leave.created_by },
+          without_leave: usual && { status: usual.status, late: usual.flags.late, left_early: usual.flags.left_early },
           first_in: timeOf(arrival),
           last_out: timeOf(departure),
           ...result,

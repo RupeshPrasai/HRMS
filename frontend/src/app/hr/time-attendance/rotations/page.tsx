@@ -6,9 +6,18 @@ import { useAttendanceScope } from '@/lib/attendance';
 import { Rotation, ShiftOption } from '@/lib/shifts';
 import ActionButtons from '@/components/ActionButtons';
 import DataTable from '@/components/DataTable';
+import Switch from '@/components/Switch';
+import { ConfirmDialog, useConfirmDialog } from '@/components/ConfirmDialog';
 
 const input = 'w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500';
 const label = 'block text-sm font-medium text-gray-700 mb-1';
+const field = 'px-4 py-2.5 border border-gray-300 rounded-lg bg-white text-sm';
+const STATUS_TABS = [
+  ['all', 'All'],
+  ['active', 'Active'],
+  ['inactive', 'Inactive'],
+] as const;
+const inStatus = (r: Rotation, status: (typeof STATUS_TABS)[number][0]) => status === 'all' || r.is_active === (status === 'active');
 
 export default function RotationsPage() {
   const scope = useAttendanceScope();
@@ -21,6 +30,12 @@ export default function RotationsPage() {
   const [active, setActive] = useState(true);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
+  const [status, setStatus] = useState<(typeof STATUS_TABS)[number][0]>('all');
+  const [search, setSearch] = useState('');
+  const [shiftFilter, setShiftFilter] = useState('');
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const { isOpen, options, confirm, handleConfirm, handleCancel } = useConfirmDialog();
 
   const load = () => {
     if (!scope.companyId) return setRotations([]);
@@ -35,11 +50,69 @@ export default function RotationsPage() {
 
   useEffect(() => {
     setPanel(null);
+    // A shift belongs to one company.
+    setShiftFilter('');
+    setPicked(new Set());
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope.companyId]);
 
   const shiftName = (id: string) => (id ? (shifts.find((s) => s.id === id)?.name ?? 'Removed') : 'Off');
+
+  // The search covers the rotation's name and the names of the shifts in it.
+  const term = search.trim().toLowerCase();
+  const shown = rotations.filter(
+    (r) =>
+      inStatus(r, status) &&
+      (!shiftFilter || r.days.includes(shiftFilter)) &&
+      (!term || [r.name, ...r.days.map(shiftName)].some((text) => text.toLowerCase().includes(term))),
+  );
+  const filtered = status !== 'all' || !!term || !!shiftFilter;
+  const used = shifts.filter((s) => rotations.some((r) => r.days.includes(s.id)));
+
+  // Bulk actions apply only to rotations that match, never to rows hidden by a filter.
+  const chosen = shown.filter((r) => picked.has(r.id));
+  const switchedOn = chosen.filter((r) => r.is_active);
+  const switchedOff = chosen.filter((r) => !r.is_active);
+
+  /** Asks first, changes one after another, then says which refused and why. */
+  const changeStatus = (rows: Rotation[], on: boolean, bulk: boolean) => {
+    const verb = on ? 'Activate' : 'Deactivate';
+    const one = rows.length === 1;
+    const run = async () => {
+      setBusy(true);
+      setError('');
+      const failed: { id: string; message: string }[] = [];
+      for (const r of rows) {
+        try {
+          await apiClient.setRotationActive(r.id, on);
+        } catch (err) {
+          failed.push({ id: r.id, message: `${r.name}: ${getErrorMessage(err, 'Could not change the rotation')}` });
+        }
+      }
+      const res = await apiClient.getRotations(scope.companyId!).catch(() => null);
+      if (res) setRotations(res.data);
+      // After a bulk change only the ones that failed stay ticked; one switch leaves the ticks alone.
+      if (bulk) setPicked(new Set(failed.map((f) => f.id)));
+      setError(failed.map((f) => f.message).join(' '));
+      setBusy(false);
+    };
+    confirm(
+      {
+        title: one ? `${verb} ${rows[0].name}?` : `${verb} ${rows.length} rotations?`,
+        message: on
+          ? `${one ? 'It' : 'They'} will be available to assign.`
+          : `${one ? 'It' : 'They'} will no longer be available to assign. People already assigned keep following ${one ? 'it' : 'them'}.`,
+        confirmText: verb,
+        isDangerous: !on,
+      },
+      () => {
+        void run();
+      },
+    );
+  };
+
+  const button = 'px-4 py-2.5 rounded-lg border border-gray-300 bg-white text-sm font-semibold text-gray-900 hover:bg-gray-50 disabled:opacity-50';
 
   const open = (rotation: Rotation | null) => {
     setName(rotation?.name ?? '');
@@ -145,17 +218,70 @@ export default function RotationsPage() {
         </form>
       )}
 
+      <div className="flex flex-wrap gap-1 border-b border-gray-200">
+        {STATUS_TABS.map(([key, title]) => (
+          <button key={key} type="button" onClick={() => setStatus(key)} className={`px-4 py-3 text-sm font-semibold border-b-2 ${status === key ? 'border-indigo-700 text-indigo-700' : 'border-transparent text-gray-500 hover:text-gray-800'}`}>
+            {title} <span className="font-normal">{rotations.filter((r) => inStatus(r, key)).length}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name or shift" aria-label="Search rotations" className={`${field} w-72`} />
+        <select value={shiftFilter} onChange={(e) => setShiftFilter(e.target.value)} aria-label="Uses shift" className={field}>
+          <option value="">Uses shift: any</option>
+          {used.map((s) => (
+            <option key={s.id} value={s.id}>{s.name}</option>
+          ))}
+        </select>
+        {filtered && (
+          <button type="button" className="text-sm font-semibold text-indigo-600 hover:underline" onClick={() => { setStatus('all'); setSearch(''); setShiftFilter(''); }}>
+            Clear filters
+          </button>
+        )}
+      </div>
+
+      {chosen.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-indigo-100">
+          <p className="text-sm font-bold text-gray-900">
+            {chosen.length} {chosen.length === 1 ? 'rotation' : 'rotations'} selected
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            {switchedOff.length > 0 && (
+              <button type="button" className={button} disabled={busy} onClick={() => changeStatus(switchedOff, true, true)}>
+                Activate
+              </button>
+            )}
+            {switchedOn.length > 0 && (
+              <button type="button" className={button} disabled={busy} onClick={() => changeStatus(switchedOn, false, true)}>
+                Deactivate
+              </button>
+            )}
+            <button type="button" className={button} onClick={() => setPicked(new Set())}>
+              Deselect
+            </button>
+          </div>
+        </div>
+      )}
+
       <DataTable
-        rows={rotations}
+        selection={{ picked, onChange: setPicked, label: (r) => `Select ${r.name}` }}
+        rows={shown}
         rowKey={(r) => r.id}
-        empty={scope.companyId ? 'No rotations yet. Create the shift templates first.' : 'Choose a company to see its rotations.'}
+        empty={!scope.companyId ? 'Choose a company to see its rotations.' : rotations.length ? 'No rotations match the search or filters.' : 'No rotations yet. Create the shift templates first.'}
         columns={[
-          { header: 'Rotation', sortValue: (r) => r.name, className: 'font-semibold text-gray-900', cell: (r) => `${r.name}${r.is_active ? '' : ' (inactive)'}` },
+          { header: 'Rotation', sortValue: (r) => r.name, className: 'font-semibold text-gray-900', cell: (r) => r.name },
           { header: 'Cycle', sortValue: (r) => String(r.days.length), className: 'whitespace-nowrap', cell: (r) => `${r.days.length} days` },
           { header: 'Days', cell: (r) => r.days.map(shiftName).join(', ') },
+          {
+            header: 'Active',
+            sortValue: (r) => (r.is_active ? 'Yes' : 'No'),
+            cell: (r) => <Switch checked={r.is_active} disabled={busy} onChange={(on) => changeStatus([r], on, false)} label={`${r.name} is ${r.is_active ? 'active' : 'inactive'}`} />,
+          },
           { header: 'Actions', cell: (r) => <ActionButtons onEdit={() => open(r)} editTitle={`Edit ${r.name}`} editLabel="Edit" /> },
         ]}
       />
+      <ConfirmDialog isOpen={isOpen} options={options} onConfirm={handleConfirm} onCancel={handleCancel} />
     </div>
   );
 }

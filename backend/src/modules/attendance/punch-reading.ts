@@ -72,7 +72,8 @@ export function plan(shift: PlannedShift) {
   return { start, end, middle: (start + end) / 2, breaks };
 }
 
-export function readPunches(punches: Punch[], shift: PlannedShift | null | undefined, now: number) {
+/** `hours` narrows the shift to the part still to be worked, when the rest is leave. */
+export function readPunches(punches: Punch[], shift: PlannedShift | null | undefined, now: number, hours?: { start: number; end: number }) {
   const roles: Record<string, Role> = {};
   const missing: Missing[] = [];
   const list: Punch[] = [];
@@ -86,7 +87,7 @@ export function readPunches(punches: Punch[], shift: PlannedShift | null | undef
     } else roles[punch.id] = 'REPEAT';
   }
 
-  const p = shift ? plan(shift) : null;
+  const p = shift ? { ...plan(shift), ...(hours && { ...hours, middle: (hours.start + hours.end) / 2 }) } : null;
   const count = list.length;
   const first = list[0];
   const final = list[count - 1];
