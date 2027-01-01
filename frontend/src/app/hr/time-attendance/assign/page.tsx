@@ -237,6 +237,7 @@ function ShiftAssignments() {
                 cell: (a) => (
                   <>
                     {worksText(a)}
+                    {a.slot > 1 && <span className="ml-2 inline-block rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-800">Extra shift</span>}
                     {a.works_on_holidays && <span className="ml-2 inline-block rounded-full bg-orange-100 px-2 py-0.5 text-xs font-semibold text-orange-800">Works holidays</span>}
                   </>
                 ),

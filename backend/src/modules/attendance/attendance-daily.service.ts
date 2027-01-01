@@ -3,7 +3,7 @@ import { PrismaService } from '@/common/database/prisma.service';
 import { cached } from '@/common/cache/cache';
 import { HolidayService } from '../holiday/holiday.service';
 import { DEFAULT_TIMEZONE, utcToLocal } from './local-day';
-import { evaluate, PlannedShift, punchWindow } from './attendance-status';
+import { evaluate, PlannedShift, assignPunches } from './attendance-status';
 
 export interface DayPunch {
   id: string;
@@ -59,30 +59,37 @@ export class AttendanceDailyService {
     });
 
     type Employee = (typeof roster)[number]['employee'];
-    const shifts = new Map<string, (PlannedShift & { name: string }) | null>();
+    type Rostered = PlannedShift & { name: string };
+    const shifts = new Map<string, Rostered[]>(); // empty list = a day off
     const people = new Map<string, { employee: Employee | null; pin: string | null }>();
     for (const row of roster) {
       const offset = Math.round((row.date.getTime() - midnight) / dayMs);
-      shifts.set(`${row.employee_id}|${offset}`, row.template_id ? (row as unknown as PlannedShift & { name: string }) : null);
+      const key = `${row.employee_id}|${offset}`;
+      const day = shifts.get(key) ?? [];
+      if (row.template_id) day.push(row as unknown as Rostered);
+      shifts.set(key, day.sort((a, b) => a.start_time.localeCompare(b.start_time)));
       const working = row.employee.is_active && ['ACTIVE', 'ON_LEAVE'].includes(row.employee.employment_status);
       if (offset === 0 && working) people.set(row.employee_id, { employee: row.employee, pin: enrolled[row.employee_id] ?? null });
     }
 
-    // Each punch goes to the person's row if it falls in this day's window.
-    const mine = new Map<string, DayPunch[]>();
+    // Each punch goes to one of this day's shifts, decided person by person.
+    const byPerson = new Map<string, typeof punches>();
     for (const punch of punches) {
       const key = punch.employee?.id ?? `pin:${punch.pin}`;
-      const id = punch.employee?.id;
-      const window = punchWindow(
-        (id && shifts.get(`${id}|-1`)) || null,
-        (id && shifts.get(`${id}|0`)) || null,
-        (id && shifts.get(`${id}|1`)) || null,
-      );
-      const minutes = punch.at / 60;
-      if (minutes < window.from || minutes >= window.to) continue;
-      const { employee, pin, ...dayPunch } = punch;
-      mine.set(key, [...(mine.get(key) ?? []), dayPunch]);
-      people.set(key, { employee: people.get(key)?.employee ?? (employee as Employee | null), pin });
+      byPerson.set(key, [...(byPerson.get(key) ?? []), punch]);
+    }
+    const mine = new Map<string, DayPunch[]>(); // by person and shift
+    for (const [key, own] of byPerson) {
+      const id = own[0].employee?.id;
+      const of = (offset: number) => (id ? (shifts.get(`${id}|${offset}`) ?? []) : []);
+      const indexes = assignPunches(of(-1), of(0), of(1), own.map((p) => ({ id: p.id, at: p.at / 60, direction: p.direction })));
+      own.forEach((punch, n) => {
+        const index = indexes[n];
+        if (index < 0) return;
+        const { employee, pin, ...dayPunch } = punch;
+        mine.set(`${key}|${index}`, [...(mine.get(`${key}|${index}`) ?? []), dayPunch]);
+        people.set(key, { employee: people.get(key)?.employee ?? (employee as Employee | null), pin });
+      });
     }
 
     const holidayFor = await this.holidays.forDay(
@@ -94,10 +101,15 @@ export class AttendanceDailyService {
     const now = (Date.parse(`${local.date}T${local.time}Z`) - midnight) / 60_000;
 
     return [...people.entries()]
-      .map(([key, p]) => {
-        const own = mine.get(key) ?? [];
+      .flatMap(([key, p]) => {
+        const day = p.employee ? shifts.get(`${p.employee.id}|0`) : undefined;
+        return Array.from({ length: Math.max(1, day?.length ?? 0) }, (_, index) => ({ key, p, day, index }));
+      })
+      .map(({ key, p, day, index }) => {
+        const own = mine.get(`${key}|${index}`) ?? [];
         const holiday = (p.employee && holidayFor.get(p.employee.id)) ?? null;
-        const shift = p.employee ? shifts.get(`${p.employee.id}|0`) : undefined;
+        // undefined = nothing rostered, null = a day off.
+        const shift = day && (day[index] ?? null);
         const { arrival, departure, roles, ...result } = evaluate({
           shift,
           holiday: !!holiday,
@@ -107,7 +119,9 @@ export class AttendanceDailyService {
         });
         const timeOf = (id: string | null) => own.find((x) => x.id === id)?.time ?? null;
         return {
-          key,
+          key: `${key}|${index}`,
+          shift_number: index + 1,
+          shift_count: Math.max(1, day?.length ?? 0),
           device_pin: p.pin,
           holiday,
           employee: p.employee && {

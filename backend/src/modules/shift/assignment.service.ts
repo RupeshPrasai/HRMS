@@ -9,6 +9,9 @@ import { ScheduleService, today } from './schedule.service';
 export class AssignmentService {
   constructor(private prisma: PrismaService, private schedule: ScheduleService) {}
 
+  /** Read while checking a rotation, for the overlap check that follows. */
+  private readonly rotationDays = new Map<string, string[]>();
+
   // ------------------------------------------------------------ rotations
 
   rotations(companyId: string) {
@@ -84,7 +87,7 @@ export class AssignmentService {
           ? 0
           : people.filter((p) => {
               const day = rules[i].start_date > now ? rules[i].start_date : now;
-              const winner = matches(rules[i], p) && ruleFor(rules, p, day);
+              const winner = matches(rules[i], p) && ruleFor(rules.filter((r) => r.slot === rules[i].slot), p, day);
               return !!winner && winner.id !== a.id && winner.target_type !== a.target_type;
             }).length,
       start_date: toDay(a.start_date),
@@ -105,12 +108,16 @@ export class AssignmentService {
     await this.checkTarget(company_id, target_type, target_id);
 
     await this.checkWork(dto);
+    // Each extra shift gets a number of its own, so it never replaces another.
+    const highest = dto.extra ? await this.prisma.shiftAssignment.aggregate({ where: { company_id }, _max: { slot: true } }) : null;
+    const slot = highest ? Math.max(highest._max.slot ?? 1, 1) + 1 : 1;
 
     const overlapping = await this.prisma.shiftAssignment.findMany({
       where: {
         company_id,
         target_type,
         target_id,
+        slot,
         start_date: end ? { lte: fromDay(end) } : undefined,
         OR: [{ end_date: null }, { end_date: { gte: fromDay(dto.start_date) } }],
       },
@@ -119,6 +126,10 @@ export class AssignmentService {
     if (later) {
       throw new BadRequestException(`There is already an assignment for them from ${toDay(later.start_date)}. Remove it first.`);
     }
+    await this.schedule.checkOverlap(company_id, (rules) => [
+      ...rules.map((r) => (overlapping.some((a) => a.id === r.id) ? { ...r, end_date: addDays(dto.start_date, -1) } : r)),
+      this.proposed('new', slot, target_type, target_id, dto, dto.start_date, end),
+    ]);
 
     const [, row] = await this.prisma.$transaction([
       this.prisma.shiftAssignment.updateMany({
@@ -130,6 +141,7 @@ export class AssignmentService {
           company_id,
           target_type,
           target_id,
+          slot,
           ...this.work(dto),
           start_date: fromDay(dto.start_date),
           end_date: end ? fromDay(end) : null,
@@ -161,13 +173,14 @@ export class AssignmentService {
 
     // An assignment that was closed to make room for this one follows its start date.
     const previous = await this.prisma.shiftAssignment.findFirst({
-      where: { company_id: row.company_id, target_type: row.target_type, target_id: row.target_id, id: { not: id }, end_date: fromDay(addDays(oldStart, -1)) },
+      where: { company_id: row.company_id, target_type: row.target_type, target_id: row.target_id, slot: row.slot, id: { not: id }, end_date: fromDay(addDays(oldStart, -1)) },
     });
     const clash = await this.prisma.shiftAssignment.findFirst({
       where: {
         company_id: row.company_id,
         target_type: row.target_type,
         target_id: row.target_id,
+        slot: row.slot,
         id: { notIn: previous ? [id, previous.id] : [id] },
         start_date: end ? { lte: fromDay(end) } : undefined,
         OR: [{ end_date: null }, { end_date: { gte: fromDay(start) } }],
@@ -177,6 +190,13 @@ export class AssignmentService {
     if (previous && start <= toDay(previous.start_date)) {
       throw new BadRequestException(`They have an earlier assignment from ${toDay(previous.start_date)}. Start after it.`);
     }
+
+    await this.schedule.checkOverlap(row.company_id, (rules) =>
+      rules.map((r) => {
+        if (r.id === id) return this.proposed(id, row.slot, r.target_type, r.target_id, dto, start, end);
+        return previous && r.id === previous.id && start !== oldStart ? { ...r, end_date: addDays(start, -1) } : r;
+      }),
+    );
 
     const updated = await this.prisma.$transaction(async (tx) => {
       if (previous && start !== oldStart) {
@@ -191,6 +211,21 @@ export class AssignmentService {
     return updated;
   }
 
+  /** The assignment as it would be, for the overlap check. */
+  private proposed(id: string, slot: number, target_type: string, target_id: string | null, dto: AssignmentDto, start: string, end: string | null): Rule {
+    const work = this.work(dto);
+    return {
+      ...work,
+      id,
+      slot,
+      target_type: target_type as Rule['target_type'],
+      target_id,
+      rotation_days: this.rotationDays.get(work.rotation_id ?? '') ?? null,
+      start_date: start,
+      end_date: end,
+    };
+  }
+
   /** The chosen shift or rotation must be usable by this company. */
   private async checkWork(dto: AssignmentDto) {
     const { company_id } = dto;
@@ -202,6 +237,7 @@ export class AssignmentService {
     } else {
       const rotation = await this.prisma.rotationPattern.findFirst({ where: { id: dto.rotation_id, company_id, is_active: true } });
       if (!rotation) throw new BadRequestException('Rotation not found or inactive.');
+      this.rotationDays.set(rotation.id, rotation.days);
       if ((dto.anchor_day ?? 1) > rotation.days.length) throw new BadRequestException(`This rotation has ${rotation.days.length} days.`);
     }
   }

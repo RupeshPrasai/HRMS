@@ -39,6 +39,8 @@ const ROLE = { CHECK_IN: 'Check-in', BREAK_OUT: 'Break out', BREAK_IN: 'Break in
 interface Row {
   key: string;
   device_pin: string | null;
+  shift_number: number;
+  shift_count: number;
   status: Status | null;
   flags: {
     late: number;
@@ -155,7 +157,7 @@ export default function DailyAttendancePage() {
   const term = search.trim().toLowerCase();
   const shown = rows.filter((r) => inTab(r) && (!term || `${r.employee?.name ?? ''} ${r.employee?.code ?? ''} ${r.device_pin ?? ''}`.toLowerCase().includes(term)));
   // Without a PIN they cannot be matched to a punch, so they would always look absent.
-  const noPin = rows.filter((r) => r.shift && !r.device_pin).length;
+  const noPin = new Set(rows.filter((r) => r.shift && !r.device_pin).map((r) => r.employee!.id)).size;
 
   return (
     <div className="p-8 space-y-6">
@@ -221,6 +223,7 @@ export default function DailyAttendancePage() {
                     <>
                       <div className="font-semibold text-gray-900">{r.employee.name}</div>
                       <div className="text-xs text-gray-500">{r.employee.code} · {r.device_pin ? `PIN ${r.device_pin}` : 'No PIN'}</div>
+                      {r.shift_count > 1 && <div className="text-xs font-semibold text-indigo-700">Shift {r.shift_number} of {r.shift_count}</div>}
                       {r.holiday && <div className="text-xs font-semibold text-orange-700">Holiday: {r.holiday}</div>}
                     </>
                   ) : (

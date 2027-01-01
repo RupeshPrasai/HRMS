@@ -22,7 +22,7 @@ interface Break {
 
 const DAY = 1440;
 /** Two taps this close together are one. */
-const REPEAT = 3;
+export const REPEAT = 3;
 /** How close to a planned time a punch has to be to be read as that punch. */
 const NEAR = 45;
 /** How far from a planned break time away may be and still count as that break. */

@@ -24,6 +24,7 @@ interface Targets {
 const blankForm = () => ({
   target_type: 'COMPANY' as TargetType,
   target_id: '',
+  extra: false,
   kind: 'shift' as 'shift' | 'rotation',
   template_id: '',
   rotation_id: '',
@@ -96,6 +97,7 @@ export default function AssignmentForm({ assignmentId }: { assignmentId?: string
           setForm({
             target_type: found.target_type,
             target_id: found.target_id ?? '',
+            extra: found.slot > 1,
             kind: found.rotation_id ? 'rotation' : 'shift',
             template_id: found.template_id ?? '',
             rotation_id: found.rotation_id ?? '',
@@ -133,6 +135,8 @@ export default function AssignmentForm({ assignmentId }: { assignmentId?: string
     (a) =>
       a.id !== assignmentId &&
       a.target_type === form.target_type &&
+      // A new extra shift replaces nothing.
+      (editing ? a.slot === editing.slot : !form.extra && a.slot === 1) &&
       (everyone || a.target_id === form.target_id) &&
       (!form.end_date || a.start_date <= form.end_date) &&
       (!a.end_date || a.end_date >= form.start_date),
@@ -165,6 +169,7 @@ export default function AssignmentForm({ assignmentId }: { assignmentId?: string
         company_id: scope.companyId,
         target_type: form.target_type,
         target_id: everyone ? null : form.target_id,
+        extra: form.extra,
         template_id: fixed ? form.template_id : null,
         rotation_id: fixed ? null : form.rotation_id,
         weekdays: fixed ? form.weekdays : [],
@@ -234,6 +239,23 @@ export default function AssignmentForm({ assignmentId }: { assignmentId?: string
           </Step>
 
           <Step title="2. What do they work?">
+            {editing ? (
+              editing.slot > 1 && <p className="text-sm font-semibold text-indigo-700">Extra shift</p>
+            ) : (
+              <div>
+                <div className="flex flex-wrap gap-2">
+                  {[false, true].map((extra) => (
+                    <button key={String(extra)} type="button" aria-pressed={form.extra === extra} className={choice(form.extra === extra)} onClick={() => set({ extra })}>
+                      {extra ? 'Add an extra shift' : 'Main shift'}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-1 text-xs text-gray-500">
+                  {form.extra ? 'Worked as well as their other shifts, at least an hour apart.' : 'Replaces their current main shift from the start date.'}
+                </p>
+              </div>
+            )}
+
             <div className="flex flex-wrap gap-2">
               <button type="button" aria-pressed={form.kind === 'shift'} className={choice(form.kind === 'shift')} onClick={() => set({ kind: 'shift' })}>
                 Same shift on set weekdays
@@ -336,7 +358,7 @@ export default function AssignmentForm({ assignmentId }: { assignmentId?: string
           {who && what && (
             <div className="rounded-md border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-800 space-y-1">
               <p>
-                <strong>{who}</strong> will work {what}, from <strong>{date(form.start_date)}</strong>
+                <strong>{who}</strong> will {(editing ? editing.slot > 1 : form.extra) ? 'also ' : ''}work {what}, from <strong>{date(form.start_date)}</strong>
                 {form.end_date ? <> to <strong>{date(form.end_date)}</strong></> : ' onwards'}.
                 {form.works_on_holidays ? ' Holidays are working days.' : ' Holidays are days off.'}
               </p>

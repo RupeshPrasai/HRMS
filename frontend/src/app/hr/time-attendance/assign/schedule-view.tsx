@@ -27,7 +27,7 @@ interface Day {
   off: boolean;
   source: TargetType | 'MANUAL' | null;
   changed: boolean;
-  shift: { template_id: string; name: string; start_time: string; end_time: string; second_start_time: string | null; second_end_time: string | null } | null;
+  shifts: { template_id: string; name: string; start_time: string; end_time: string; second_start_time: string | null; second_end_time: string | null }[];
 }
 interface Person {
   id: string;
@@ -44,7 +44,7 @@ const primary = 'px-4 py-2.5 rounded-lg bg-indigo-600 text-sm font-semibold text
 const keyOf = (employeeId: string, date: string) => `${employeeId}|${date}`;
 
 /** Has neither a shift nor a day off on any day shown, so no assignment reaches them. */
-const unassigned = (p: Person) => p.days.every((d) => !d.shift && !d.off);
+const unassigned = (p: Person) => p.days.every((d) => !d.shifts.length && !d.off);
 
 /** Where a person's days come from, so an override is never a surprise. */
 function originOf(p: Person) {
@@ -70,8 +70,9 @@ export default function ScheduleView({ companyId, changes }: { companyId: string
   // The span and date stay in the address, so a refresh shows the same days.
   const span: Span = SPANS.find(([key]) => key === params.get('span'))?.[0] ?? 'week';
   const date = /^\d{4}-\d{2}-\d{2}$/.test(params.get('date') ?? '') ? params.get('date')! : today;
-  const go = (next: Partial<{ span: Span; date: string }>) =>
-    router.replace(`${LIST}?view=schedule&span=${next.span ?? span}&date=${next.date ?? date}`, { scroll: false });
+  const condensed = params.get('condensed') === '1';
+  const go = (next: Partial<{ span: Span; date: string; condensed: boolean }>) =>
+    router.replace(`${LIST}?view=schedule&span=${next.span ?? span}&date=${next.date ?? date}${(next.condensed ?? condensed) ? '&condensed=1' : ''}`, { scroll: false });
 
   const month = monthRange(calendar, date);
   const from = span === 'day' ? date : span === 'week' ? weekStart(date) : month.start;
@@ -92,7 +93,8 @@ export default function ScheduleView({ companyId, changes }: { companyId: string
   const [people, setPeople] = useState<Set<string>>(new Set()); // ticked rows
   const [cells, setCells] = useState<Set<string>>(new Set()); // selected days
   const [anchor, setAnchor] = useState<{ id: string; date: string } | null>(null);
-  const [pending, setPending] = useState<Map<string, string>>(new Map()); // not yet saved
+  const [pending, setPending] = useState<Map<string, string[]>>(new Map()); // not yet saved; no shifts = day off
+  const [adding, setAdding] = useState(false); // a chosen shift joins the day's others
   const [pattern, setPattern] = useState<Person[] | null>(null);
 
   useEffect(() => {
@@ -181,7 +183,13 @@ export default function ScheduleView({ companyId, changes }: { companyId: string
   /** Puts the shift on the selected days straight away. Nothing is stored until Save changes. */
   const apply = (shift: string) => {
     const next = new Map(pending);
-    cells.forEach((k) => next.set(k, shift));
+    cells.forEach((k) => {
+      if (shift === OFF) return next.set(k, []);
+      if (!adding) return next.set(k, [shift]);
+      const [id, day] = k.split('|');
+      const has = next.get(k) ?? schedule?.employees.find((p) => p.id === id)?.days.find((d) => d.date === day)?.shifts.map((s) => s.template_id) ?? [];
+      if (!has.includes(shift)) next.set(k, [...has, shift]);
+    });
     if (next.size > MAX_CHANGES) return setError(`Save at most ${MAX_CHANGES} changed days at a time.`);
     setError('');
     setPending(next);
@@ -197,7 +205,7 @@ export default function ScheduleView({ companyId, changes }: { companyId: string
         company_id: companyId,
         cells: Array.from(pending, ([key, value]) => {
           const [employee_id, day] = key.split('|');
-          return { employee_id, date: day, template_id: value === OFF ? null : value };
+          return { employee_id, date: day, template_ids: value };
         }),
       });
       setPending(new Map());
@@ -214,18 +222,38 @@ export default function ScheduleView({ companyId, changes }: { companyId: string
   ];
 
   /** What a day holds: a coloured code in the month, with name and hours in the week and day. */
-  const content = (day: Day, staged: string | undefined) => {
+  const content = (day: Day, staged: string[] | undefined) => {
     const compact = span === 'month';
-    const next = staged && shifts.find((s) => s.id === staged);
-    const shift = next ? { ...next, template_id: next.id } : staged ? null : day.shift;
-    if (!shift) return <span className="text-xs text-gray-500">{staged === OFF || day.off ? 'Off' : '—'}</span>;
-    const badge = badgeOf(shift.template_id, shift.name);
-    return compact ? (
-      <span style={badge.style} className="block rounded px-1 py-1.5 text-xs font-bold">{badge.code}</span>
-    ) : (
-      <span style={badge.style} className="block rounded px-2 py-1 text-left">
-        <span className="block font-semibold">{shift.name}</span>
-        <span className="block text-xs opacity-90">{timesOf(shift)}</span>
+    const list = staged
+      ? staged.flatMap((id) => {
+          const s = shifts.find((x) => x.id === id);
+          // A shift kept from the saved day may since have been deactivated or deleted.
+          return s ? [{ ...s, template_id: s.id }] : day.shifts.filter((x) => x.template_id === id);
+        }).sort((a, b) => a.start_time.localeCompare(b.start_time))
+      : day.shifts;
+    if (!list.length) return <span className="text-xs text-gray-500">{staged || day.off ? 'Off' : '—'}</span>;
+    return (
+      <span className="block space-y-0.5">
+        {list.map((shift) => {
+          const badge = badgeOf(shift.template_id, shift.name);
+          if (condensed) {
+            // Times only; a month column is narrow, so each one gets its own line there.
+            const times = timesOf(shift);
+            return (
+              <span key={shift.template_id} style={badge.style} title={shift.name} className={`block rounded text-center font-semibold ${compact ? 'px-0.5 py-0.5 text-[10px] leading-tight' : 'px-2 py-0.5 text-xs'}`}>
+                {compact ? times.split(/–|, /).map((t, i) => <span key={i} className="block">{t}</span>) : times}
+              </span>
+            );
+          }
+          return compact ? (
+            <span key={shift.template_id} style={badge.style} className="block rounded px-1 py-1.5 text-xs font-bold">{badge.code}</span>
+          ) : (
+            <span key={shift.template_id} style={badge.style} className="block rounded px-2 py-1 text-left">
+              <span className="block font-semibold">{shift.name}</span>
+              <span className="block text-xs opacity-90">{timesOf(shift)}</span>
+            </span>
+          );
+        })}
       </span>
     );
   };
@@ -276,6 +304,10 @@ export default function ScheduleView({ companyId, changes }: { companyId: string
             </button>
           ))}
         </div>
+        <label className="flex items-center gap-2 px-3 py-2.5 rounded-lg border border-gray-300 bg-white text-sm font-semibold text-gray-900">
+          <input type="checkbox" className="w-4 h-4 accent-indigo-600" checked={condensed} onChange={(e) => go({ condensed: e.target.checked })} />
+          Condensed
+        </label>
         {(missing > 0 || onlyUnassigned) && (
           <label className="flex items-center gap-2 px-3 py-2 rounded-lg bg-amber-50 text-sm font-medium text-amber-800">
             <input type="checkbox" checked={onlyUnassigned} onChange={(e) => setOnlyUnassigned(e.target.checked)} />
@@ -352,8 +384,15 @@ export default function ScheduleView({ companyId, changes }: { companyId: string
             {cells.size > 0 && (
               <>
                 <span className="text-sm font-bold text-gray-900">{cells.size} {cells.size === 1 ? 'day' : 'days'} selected</span>
+                <div className="flex rounded-lg border border-gray-300 overflow-hidden">
+                  {[false, true].map((add) => (
+                    <button key={String(add)} type="button" aria-pressed={adding === add} onClick={() => setAdding(add)} className={`px-3 py-2.5 text-sm font-semibold ${adding === add ? 'bg-indigo-100 text-indigo-800' : 'bg-white text-gray-900 hover:bg-gray-50'}`}>
+                      {add ? 'Add' : 'Replace'}
+                    </button>
+                  ))}
+                </div>
                 <div className="w-80">
-                  <SearchableSelect up ariaLabel="Shift for the selected days" placeholder="Choose a shift for them" className="w-full px-3 py-2.5 border border-indigo-600 rounded-lg text-sm" value="" onChange={apply} options={options} />
+                  <SearchableSelect up ariaLabel="Shift for the selected days" placeholder="Choose a shift for them" className="w-full px-3 py-2.5 border border-indigo-600 rounded-lg text-sm" value="" onChange={apply} options={adding ? options.filter((o) => o.value !== OFF) : options} />
                 </div>
               </>
             )}

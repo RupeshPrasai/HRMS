@@ -1,4 +1,4 @@
-import { evaluate, PlannedShift, punchWindow } from './attendance-status';
+import { assignPunches, evaluate, PlannedShift, punchWindow, punchWindows } from './attendance-status';
 
 const at = (h: number, m = 0) => h * 60 + m;
 const day: PlannedShift = { start_time: '09:00', end_time: '17:00', counted_minutes: 420, breaks: [{ paid: false, after_minutes: 240, length_minutes: 60 }], late_after_minutes: 10 };
@@ -41,11 +41,42 @@ describe('attendance against the shift', () => {
     expect(evaluate({ ...base, shift: null, punches: punches(at(10)) }).status).toBe('PRESENT');
   });
 
+  it('divides punches halfway between two shifts of a day', () => {
+    const am: PlannedShift = { start_time: '06:00', end_time: '11:00', counted_minutes: 300 };
+    const pm: PlannedShift = { start_time: '17:00', end_time: '22:00', counted_minutes: 300 };
+    expect(punchWindows([], [am, pm], [])).toEqual([{ from: 0, to: at(14) }, { from: at(14), to: at(24) }]);
+    expect(punchWindows([am], [], [])).toEqual([{ from: 0, to: at(24) }]);
+  });
+
   it('keeps a night shift together and does not count its morning twice', () => {
     expect(punchWindow(null, night, null)).toEqual({ from: at(18), to: at(36) });
     expect(punchWindow(night, night, night).from).toBe(at(18));
     expect(punchWindow(night, null, null)).toEqual({ from: at(12), to: at(24) });
     expect(punchWindow(night, day, null).from).toBe(at(7, 30));
     expect(evaluate({ ...base, shift: night, punches: punches(at(22), at(30)), now: at(40) }).worked_minutes).toBe(480);
+  });
+});
+
+describe('the changeover between two shifts', () => {
+  const morning: PlannedShift = { start_time: '05:00', end_time: '08:00', counted_minutes: 180 };
+  const day: PlannedShift = { start_time: '09:00', end_time: '17:00', counted_minutes: 480 };
+  const t = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+  const shiftsOf = (...times: string[]) =>
+    assignPunches([], [morning, day], [], times.map((x) => ({ id: x, at: t(x), direction: 'UNKNOWN' })));
+
+  it('gives an open shift first claim', () => {
+    expect(shiftsOf('05:00', '08:30')).toEqual([0, 0]);
+    expect(shiftsOf('05:00', '08:50')).toEqual([0, 1]);
+  });
+
+  it('reads two punches as check-out then check-in', () => {
+    expect(shiftsOf('05:00', '08:10', '08:50')).toEqual([0, 0, 1]);
+    expect(shiftsOf('05:00', '08:25', '08:35')).toEqual([0, 0, 1]);
+    expect(shiftsOf('05:00', '08:10', '08:11')).toEqual([0, 0, 0]);
+  });
+
+  it('goes by the halfway point when the earlier shift is not open', () => {
+    expect(shiftsOf('08:30')).toEqual([1]);
+    expect(shiftsOf('05:00', '08:00', '08:40')).toEqual([0, 0, 1]);
   });
 });

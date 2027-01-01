@@ -4,7 +4,7 @@
  * before, 1440 and above the day after.
  */
 
-import { plan, Punch, readPunches } from './punch-reading';
+import { plan, Punch, readPunches, REPEAT } from './punch-reading';
 
 export interface PlannedShift {
   start_time: string;
@@ -42,6 +42,55 @@ export function punchWindow(previous: PlannedShift | null, current: PlannedShift
   let from = boundary(previous, current);
   if (current && span(current).end > DAY) from = Math.max(from, span(current).start - BEFORE_NIGHT);
   return { from, to: DAY + boundary(current, next) };
+}
+
+/** One window per shift of the day, divided halfway between one shift and the next. */
+export function punchWindows(previous: PlannedShift[], current: PlannedShift[], next: PlannedShift[]) {
+  const last = [...previous].sort((a, b) => span(b).end - span(a).end)[0] ?? null;
+  const first = next[0] ?? null;
+  if (!current.length) return [punchWindow(last, null, first)];
+  const between = (i: number) => (span(current[i]).end + span(current[i + 1]).start) / 2;
+  return current.map((shift, i) => ({
+    from: i === 0 ? punchWindow(last, shift, null).from : between(i - 1),
+    to: i === current.length - 1 ? punchWindow(null, shift, first).to : between(i),
+  }));
+}
+
+/** Shifts closer than this share a changeover: two punches there are a check-out and a check-in. */
+const CLOSE_SHIFTS = 120;
+
+/**
+ * Which of the day's shifts each punch belongs to (-1 = another day). Halfway between two shifts
+ * divides them, except that an earlier shift still missing its check-out has first claim on a
+ * punch made at the changeover. `punches` must be in time order.
+ */
+export function assignPunches(previous: PlannedShift[], current: PlannedShift[], next: PlannedShift[], punches: Punch[]) {
+  const windows = punchWindows(previous, current, next);
+  const result = punches.map((p) => windows.findIndex((w) => p.at >= w.from && p.at < w.to));
+
+  for (let i = 0; i + 1 < current.length; i++) {
+    const end = span(current[i]).end;
+    const start = span(current[i + 1]).start;
+    const changeover = punches.flatMap((p, n) => (p.at >= end && p.at <= start ? [n] : []));
+    if (!changeover.length) continue;
+
+    const before = punches.filter((p, n) => result[n] === i && p.at < end);
+    const read = readPunches(before, current[i], Number.MAX_SAFE_INTEGER);
+    if (!read.arrival || read.departure) continue; // not open: the halfway point stands
+
+    // A double tap counts once.
+    const first = punches[changeover[0]].at;
+    const out = changeover.filter((n) => punches[n].at - first < REPEAT);
+    const rest = changeover.slice(out.length);
+    if (rest.length && start - end <= CLOSE_SHIFTS) {
+      out.forEach((n) => (result[n] = i));
+      rest.forEach((n) => (result[n] = i + 1));
+    } else {
+      // Nearest of the two times; a tie closes the open shift.
+      for (const n of changeover) result[n] = punches[n].at - end <= start - punches[n].at ? i : i + 1;
+    }
+  }
+  return result;
 }
 
 interface Input {

@@ -16,6 +16,7 @@ export interface Assignment {
   template_id: string | null;
   rotation_id: string | null;
   overridden_count: number;
+  slot: number;
   weekdays: number[];
   anchor_day: number;
   works_on_holidays: boolean;

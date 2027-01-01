@@ -1452,6 +1452,7 @@ model ShiftAssignment {
   weekdays    Int[] // 0 = Sunday
   anchor_day  Int       @default(1) // day of the cycle on start_date
   works_on_holidays Boolean @default(false) // otherwise a holiday is a day off
+  slot        Int       @default(1) // 1 = the main shift, 2 and 3 = additional ones
   start_date  DateTime
   end_date    DateTime?
   created_at  DateTime  @default(now())
@@ -1470,6 +1471,7 @@ model ScheduledShift {
   company_id          String
   employee_id         String
   date                DateTime // the day the shift starts, at UTC midnight
+  slot                Int       @default(1) // which shift of the day
   template_id         String? // empty = day off
   name                String?
   start_time          String?
@@ -1490,7 +1492,7 @@ model ScheduledShift {
   company  Company  @relation(fields: [company_id], references: [id], onDelete: Cascade)
   employee Employee @relation(fields: [employee_id], references: [id], onDelete: Cascade)
 
-  @@unique([employee_id, date])
+  @@unique([employee_id, date, slot])
   @@index([company_id, date])
   @@map("scheduled_shifts")
 }

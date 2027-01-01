@@ -5,12 +5,40 @@ import { HolidayService } from '../holiday/holiday.service';
 import { fromDay, isDay, toDay } from '../holiday/holiday-dates';
 import { checkShift, ShiftShape } from './shift-time';
 import { ScheduleDaysDto } from './dto';
-import { addDays, Member, Rule, ruleFor, shiftOn } from './schedule-rules';
+import { addDays, Member, Rule } from './schedule-rules';
+import { clashes, Kept, planRoster } from './roster';
 
 export const HORIZON_DAYS = 84; // 12 weeks (ARC-01)
 const REFRESH_MS = 60 * 60 * 1000;
 
 export const today = () => utcToLocal(new Date(), DEFAULT_TIMEZONE).date;
+
+/** A stored assignment as the pure rules read it. */
+const toRule = (a: any): Rule => ({
+  id: a.id,
+  slot: a.slot,
+  target_type: a.target_type,
+  target_id: a.target_id,
+  template_id: a.template_id,
+  weekdays: a.weekdays,
+  rotation_days: a.rotation?.days ?? null,
+  anchor_day: a.anchor_day,
+  works_on_holidays: a.works_on_holidays,
+  start_date: toDay(a.start_date),
+  end_date: a.end_date ? toDay(a.end_date) : null,
+});
+
+/** A copied shift does not keep its type; a second window is what makes it a split one. */
+const shapeOf = (s: { start_time: string; end_time: string; second_start_time?: string | null; second_end_time?: string | null }) =>
+  ({ ...s, type: s.second_start_time ? 'SPLIT' : 'FIXED' }) as ShiftShape;
+
+const toKept = (row: any): Kept => ({
+  person: row.employee_id,
+  date: toDay(row.date),
+  slot: row.slot,
+  changed: row.changed,
+  times: row.template_id ? shapeOf(row) : null,
+});
 
 /** Keeps the dated shifts of the coming weeks in step with the assignments. */
 @Injectable()
@@ -76,44 +104,79 @@ export class ScheduleService implements OnModuleInit, OnApplicationBootstrap, On
       this.prisma.shiftTemplate.findMany({ where: { company_id: companyId }, include: { breaks: true, break_policy: { include: { rules: true } } } }),
     ]);
 
-    const rules: Rule[] = assignments.map((a) => ({
-      id: a.id,
-      target_type: a.target_type as Rule['target_type'],
-      target_id: a.target_id,
-      template_id: a.template_id,
-      weekdays: a.weekdays,
-      rotation_days: a.rotation?.days ?? null,
-      anchor_day: a.anchor_day,
-      works_on_holidays: a.works_on_holidays,
-      start_date: toDay(a.start_date),
-      end_date: a.end_date ? toDay(a.end_date) : null,
-    }));
+    const rules: Rule[] = assignments.map(toRule);
     const shifts = new Map(templates.map((t) => [t.id, this.snapshot(t)]));
 
     const days = Array.from({ length: HORIZON_DAYS }, (_, i) => addDays(first, i));
     const holidays = await this.holidays.forDays(companyId, days, people);
-    const rows = [];
-    for (const [i, day] of days.entries()) {
-      for (const person of people as Member[]) {
-        const rule = ruleFor(rules, person, day);
-        if (!rule) continue;
-        const templateId = shiftOn(rule, day, !!holidays[i].get(person.id));
-        rows.push({
-          company_id: companyId,
-          employee_id: person.id,
-          date: fromDay(day),
-          assignment_id: rule.id,
-          source: rule.target_type,
-          ...(templateId ? shifts.get(templateId) : {}),
-        });
-      }
-    }
+    const existing = await this.prisma.scheduledShift.findMany({
+      where: {
+        company_id: companyId,
+        date: { gte: fromDay(addDays(first, -1)) },
+        OR: [{ date: { lte: fromDay(first) } }, { changed: true }],
+      },
+    });
+    const { rows, dropped } = planRoster({
+      rules,
+      people: people as Member[],
+      days,
+      holiday: (i, person) => !!holidays[i].get(person),
+      times: (id) => (shifts.has(id) ? shapeOf(shifts.get(id)!) : undefined),
+      kept: existing.map(toKept),
+    });
+    if (dropped.length) this.logger.warn(`${dropped.length} additional shifts left out because they overlap another (company ${companyId})`);
 
     await this.prisma.$transaction([
       this.prisma.scheduledShift.deleteMany({ where: { company_id: companyId, date: { gt: fromDay(first) }, changed: false } }),
       // Skips today's existing rows and days set by hand.
-      this.prisma.scheduledShift.createMany({ data: rows, skipDuplicates: true }),
+      this.prisma.scheduledShift.createMany({
+        data: rows.map((r) => ({
+          company_id: companyId,
+          employee_id: r.person,
+          date: fromDay(r.date),
+          slot: r.slot,
+          assignment_id: r.rule.id,
+          source: r.rule.target_type,
+          ...(r.template_id ? shifts.get(r.template_id) : {}),
+        })),
+        skipDuplicates: true,
+      }),
     ]);
+  }
+
+  /**
+   * Refuses a change to the assignments that would make an additional shift overlap another in
+   * the coming weeks. `change` returns the rules as they would be.
+   */
+  async checkOverlap(companyId: string, change: (rules: Rule[]) => Rule[]) {
+    const first = today();
+    const [people, assignments, templates] = await Promise.all([
+      this.members(companyId),
+      this.prisma.shiftAssignment.findMany({ where: { company_id: companyId }, include: { rotation: true } }),
+      this.prisma.shiftTemplate.findMany({ where: { company_id: companyId } }),
+    ]);
+    const current = assignments.map(toRule);
+    const proposed = change(current);
+    // Without an additional shift anywhere there is nothing to collide with.
+    if (!proposed.some((r) => (r.slot ?? 1) > 1)) return;
+
+    const days = Array.from({ length: HORIZON_DAYS }, (_, i) => addDays(first, i + 1));
+    const holidays = await this.holidays.forDays(companyId, days, people);
+    const byId = new Map(templates.map((t) => [t.id, t as unknown as ShiftShape]));
+    const leftOut = (rules: Rule[]) =>
+      planRoster({
+        rules,
+        people: people as Member[],
+        days,
+        holiday: (i, person) => !!holidays[i].get(person),
+        times: (id) => byId.get(id),
+      }).dropped;
+    const before = new Set(leftOut(current).map((d) => `${d.person}|${d.date}|${d.slot}`));
+    const added = leftOut(proposed).find((d) => !before.has(`${d.person}|${d.date}|${d.slot}`));
+    if (added) {
+      const name = people.find((p) => p.id === added.person)?.name ?? 'someone';
+      throw new BadRequestException(`Two shifts of ${name} would overlap or be less than an hour apart on ${added.date}.`);
+    }
   }
 
   /**
@@ -128,22 +191,61 @@ export class ScheduleService implements OnModuleInit, OnApplicationBootstrap, On
     if (cells.some((c) => !isDay(c.date))) throw new BadRequestException('Enter valid dates.');
     if (cells.some((c) => c.date < today())) throw new BadRequestException('Past days cannot be changed.');
     if (cells.some((c) => c.date > addDays(today(), 366))) throw new BadRequestException('Change days within a year from today.');
-    const members = new Set((await this.members(company_id)).map((p) => p.id));
+    const people = await this.members(company_id);
+    const members = new Map(people.map((p) => [p.id, p.name]));
     if (cells.some((c) => !members.has(c.employee_id))) throw new BadRequestException('Choose active employees of this company.');
 
-    const wanted = [...new Set(cells.filter((c) => c.template_id).map((c) => c.template_id))];
+    const wanted = [...new Set(cells.flatMap((c) => c.template_ids))];
     const templates = await this.prisma.shiftTemplate.findMany({
       where: { id: { in: wanted }, company_id, is_active: true, removed_at: null },
       include: { breaks: true, break_policy: { include: { rules: true } } },
     });
     if (templates.length !== wanted.length) throw new BadRequestException('Shift not found or inactive.');
     const shifts = new Map(templates.map((t) => [t.id, this.snapshot(t)]));
+    // Numbered in the order they are worked.
+    const ordered = cells.map((c) => ({
+      ...c,
+      shifts: [...new Set(c.template_ids)].map((id) => shifts.get(id)!).sort((a, b) => a.start_time.localeCompare(b.start_time)),
+    }));
+
+    // No overlaps within a day, or with the days either side.
+    const dayTimes = new Map(ordered.map((c) => [`${c.employee_id}|${c.date}`, c.shifts.map(shapeOf)]));
+    const neighbours = await this.prisma.scheduledShift.findMany({
+      where: {
+        company_id,
+        employee_id: { in: [...new Set(cells.map((c) => c.employee_id))] },
+        date: { in: [...new Set(cells.flatMap((c) => [addDays(c.date, -1), addDays(c.date, 1)]))].map(fromDay) },
+        template_id: { not: null },
+      },
+    });
+    const stored = new Map<string, ShiftShape[]>();
+    for (const row of neighbours) {
+      const key = `${row.employee_id}|${toDay(row.date)}`;
+      stored.set(key, [...(stored.get(key) ?? []), toKept(row).times!]);
+    }
+    for (const c of ordered) {
+      const own = c.shifts.map(shapeOf);
+      const clash = own.some(
+        (shape, i) =>
+          own.slice(i + 1).some((other) => clashes(shape, other)) ||
+          [-1, 1].some((apart) => {
+            const key = `${c.employee_id}|${addDays(c.date, apart)}`;
+            return (dayTimes.get(key) ?? stored.get(key) ?? []).some((other) => clashes(shape, other, apart));
+          }),
+      );
+      // A single shift against its neighbours was never refused; only several a day are.
+      if (clash && own.length > 1) {
+        throw new BadRequestException(`Shifts of ${members.get(c.employee_id)} on ${c.date} overlap or are less than an hour apart.`);
+      }
+    }
 
     const key = (c: (typeof cells)[number]) => ({ company_id, employee_id: c.employee_id, date: fromDay(c.date) });
     await this.prisma.$transaction([
       this.prisma.scheduledShift.deleteMany({ where: { company_id, OR: cells.map(key) } }),
       this.prisma.scheduledShift.createMany({
-        data: cells.map((c) => ({ ...key(c), source: 'MANUAL', changed: true, ...(c.template_id ? shifts.get(c.template_id) : {}) })),
+        data: ordered.flatMap((c) =>
+          (c.shifts.length ? c.shifts : [null]).map((shift, i) => ({ ...key(c), slot: i + 1, source: 'MANUAL', changed: true, ...(shift ?? {}) })),
+        ),
       }),
     ]);
     return { changed: cells.length };
@@ -183,21 +285,26 @@ export class ScheduleService implements OnModuleInit, OnApplicationBootstrap, On
       }),
     ]);
     const holidays = await this.holidays.forDays(companyId, dates, people);
-    const byKey = new Map(shifts.map((s) => [`${s.employee_id}|${toDay(s.date)}`, s]));
+    const byKey = new Map<string, typeof shifts>();
+    for (const s of shifts) {
+      const key = `${s.employee_id}|${toDay(s.date)}`;
+      byKey.set(key, [...(byKey.get(key) ?? []), s]);
+    }
     return {
       dates,
       employees: people.map((p) => ({
         id: p.id,
         name: p.name,
         days: dates.map((day, i) => {
-          const s = byKey.get(`${p.id}|${day}`);
+          const rows = byKey.get(`${p.id}|${day}`) ?? [];
+          const working = rows.filter((s) => s.template_id).sort((a, b) => a.start_time!.localeCompare(b.start_time!));
           return {
             date: day,
             holiday: holidays[i].get(p.id) ?? null,
-            shift: s?.template_id ? { template_id: s.template_id, name: s.name, start_time: s.start_time, end_time: s.end_time, second_start_time: s.second_start_time, second_end_time: s.second_end_time } : null,
-            off: !!s && !s.template_id,
-            source: s?.source ?? null,
-            changed: s?.changed ?? false,
+            shifts: working.map((s) => ({ template_id: s.template_id, name: s.name, start_time: s.start_time, end_time: s.end_time, second_start_time: s.second_start_time, second_end_time: s.second_end_time })),
+            off: rows.length > 0 && !working.length,
+            source: (working[0] ?? rows[0])?.source ?? null,
+            changed: rows.some((s) => s.changed),
           };
         }),
       })),

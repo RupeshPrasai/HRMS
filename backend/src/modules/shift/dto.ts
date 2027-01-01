@@ -83,7 +83,8 @@ export class ShiftStatusDto {
 export class ScheduleCellDto {
   @IsString() @IsNotEmpty() employee_id: string;
   @IsString() @IsNotEmpty() date: string;
-  @IsOptional() @IsString() template_id?: string | null;
+  /** In any order; empty = day off. */
+  @IsArray() @ArrayMaxSize(12) @IsString({ each: true }) template_ids: string[];
 }
 
 export class ScheduleDaysDto {
@@ -103,6 +104,8 @@ export class AssignmentDto {
   @IsString() @IsNotEmpty() company_id: string;
   @IsIn(['COMPANY', 'LOCATION', 'DEPARTMENT', 'EMPLOYEE']) target_type: 'COMPANY' | 'LOCATION' | 'DEPARTMENT' | 'EMPLOYEE';
   @IsOptional() @IsString() target_id?: string | null;
+  /** An extra shift worked as well as the main one; only read when the assignment is created. */
+  @IsOptional() @IsBoolean() extra?: boolean;
   @IsOptional() @IsString() template_id?: string | null;
   @IsOptional() @IsString() rotation_id?: string | null;
   @IsOptional() @IsArray() @ArrayMaxSize(7) @IsInt({ each: true }) @Min(0, { each: true }) @Max(6, { each: true }) weekdays?: number[];
