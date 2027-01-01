@@ -170,6 +170,7 @@ export class EmployeeService {
             username: email,
             email,
             password_hash: passwordHash!,
+            must_change_password: true,
             roles: { connect: { name: roleName } },
             first_name,
             last_name,
@@ -393,7 +394,16 @@ export class EmployeeService {
       if (status) {
         const left = (s: string) => ['INACTIVE', 'RESIGNED', 'TERMINATED'].includes(s);
         if (left(status) !== left(employee.employment_status)) {
-          await this.prisma.user.updateMany({ where: { employee_id: id }, data: { is_active: !left(status) } });
+          await this.prisma.user.updateMany({
+            where: { employee_id: id },
+            data: {
+              is_active: !left(status),
+              deactivated_at: left(status) ? new Date() : null,
+              deactivation_reason: left(status) ? `Employee status changed to ${status}` : null,
+            },
+          });
+          // Ends open logins, and keeps old ones from returning if the person comes back.
+          await this.prisma.refreshToken.deleteMany({ where: { user: { employee_id: id } } });
         }
       }
       return updated;
@@ -426,8 +436,12 @@ export class EmployeeService {
     }
 
     // The login is not removed with the employee, so it is switched off in the same step.
-    const [, deleted] = await this.prisma.$transaction([
-      this.prisma.user.updateMany({ where: { employee_id: id }, data: { is_active: false } }),
+    const [, , deleted] = await this.prisma.$transaction([
+      this.prisma.refreshToken.deleteMany({ where: { user: { employee_id: id } } }),
+      this.prisma.user.updateMany({
+        where: { employee_id: id },
+        data: { is_active: false, deactivated_at: new Date(), deactivation_reason: 'Employee record deleted' },
+      }),
       this.prisma.employee.delete({ where: { id } }),
     ]);
     return deleted;

@@ -29,6 +29,10 @@ class ApiClient {
       async (error) => {
         const config = error.config as (AxiosRequestConfig & { retried?: boolean }) | undefined;
         const signingIn = /\/auth\/(login|register|refresh|forgot-password|reset-password)/.test(config?.url ?? '');
+        // The account still has a temporary password: nothing else is allowed until it is replaced.
+        if (error.response?.data?.code === 'PASSWORD_CHANGE_REQUIRED' && window.location.pathname !== '/account/password') {
+          window.location.href = '/account/password';
+        }
         if (error.response?.status !== 401 || !config || signingIn) return Promise.reject(error);
 
         const sent = String(config.headers?.Authorization ?? '').replace('Bearer ', '');
@@ -93,7 +97,44 @@ class ApiClient {
     return this.client.post('/auth/reset-password', { token, password });
   }
 
+  async changePassword(currentPassword: string, newPassword: string) {
+    return this.client.post('/auth/change-password', { currentPassword, newPassword });
+  }
+
+  // Access levels
+  async getAccessLevels() {
+    return this.client.get('/access-levels');
+  }
+
+  async importAccessLevels(levels: unknown[]) {
+    return this.client.post('/access-levels/import', { levels });
+  }
+
+  async createAccessLevel(data: object) {
+    return this.client.post('/access-levels', data);
+  }
+
+  async updateAccessLevel(id: string, data: object) {
+    return this.client.put(`/access-levels/${id}`, data);
+  }
+
+  async deleteAccessLevel(id: string) {
+    return this.client.delete(`/access-levels/${id}`);
+  }
+
+  async setAccessLevelMembers(id: string, employeeIds: string[]) {
+    return this.client.put(`/access-levels/${id}/members`, { employee_ids: employeeIds });
+  }
+
   // Users, roles and audit
+  async getUser(id: string) {
+    return this.client.get(`/users/${id}`);
+  }
+
+  async signOutUser(id: string) {
+    return this.client.put(`/users/${id}/sign-out`);
+  }
+
   async getUsers() {
     return this.client.get('/users');
   }
@@ -104,14 +145,6 @@ class ApiClient {
 
   async updateUser(id: string, data: any) {
     return this.client.patch(`/users/${id}`, data);
-  }
-
-  async getRoles() {
-    return this.client.get('/roles');
-  }
-
-  async setRolePermissions(id: string, permissions: string[]) {
-    return this.client.put(`/roles/${id}/permissions`, { permissions });
   }
 
   async getAuditLogs(params: Record<string, string | number>) {
@@ -137,6 +170,27 @@ class ApiClient {
 
   async deleteOrganization(id: string) {
     return this.client.delete(`/organizations/${id}`);
+  }
+
+  // Holidays
+  async getHolidays(organizationId: string, year: number) {
+    return this.client.get(`/organizations/${organizationId}/holidays`, { params: { year } });
+  }
+
+  async createHoliday(organizationId: string, data: any) {
+    return this.client.post(`/organizations/${organizationId}/holidays`, data);
+  }
+
+  async updateHoliday(organizationId: string, id: string, data: any) {
+    return this.client.patch(`/organizations/${organizationId}/holidays/${id}`, data);
+  }
+
+  async deleteHoliday(organizationId: string, id: string) {
+    return this.client.delete(`/organizations/${organizationId}/holidays/${id}`);
+  }
+
+  async copyHolidays(organizationId: string, fromYear: number, toYear: number) {
+    return this.client.post(`/organizations/${organizationId}/holidays/copy`, { from_year: fromYear, to_year: toYear });
   }
 
   // Fiscal years
@@ -344,6 +398,31 @@ class ApiClient {
 
   async getDepartmentStats(id: string) {
     return this.client.get(`/departments/${id}/stats`);
+  }
+
+  // Company directory endpoints
+  async getLoginPage() {
+    return this.client.get('/login-page');
+  }
+
+  async saveLoginPage(data: unknown) {
+    return this.client.put('/login-page', data);
+  }
+
+  async getDirectorySettings() {
+    return this.client.get('/directory/settings');
+  }
+
+  async saveDirectorySettings(data: unknown) {
+    return this.client.put('/directory/settings', data);
+  }
+
+  async getDirectoryPeople() {
+    return this.client.get('/directory/people');
+  }
+
+  async getDirectoryOrgChart() {
+    return this.client.get('/directory/org-chart');
   }
 
   // Employees endpoints

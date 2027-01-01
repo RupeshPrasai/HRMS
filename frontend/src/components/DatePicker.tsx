@@ -205,7 +205,12 @@ function CalendarPopup({ mode, onToggleMode, view, setView, isSelected, isBetwee
       </div>
 
       <div data-cal-week className="grid grid-cols-7 text-center text-xs text-gray-500 mb-1">
-        {WEEKDAYS.map((w) => <span key={w} className="py-1">{w}</span>)}
+        {WEEKDAYS.map((w) => (
+          <span key={w} className="py-1">
+            {w[0]}
+            <span data-cal-weekrest>{w[1]}</span>
+          </span>
+        ))}
       </div>
       <div data-cal-grid className="grid grid-cols-7 gap-y-1 text-center text-sm">
         {Array.from({ length: lead }, (_, i) => <span key={`b${i}`} />)}

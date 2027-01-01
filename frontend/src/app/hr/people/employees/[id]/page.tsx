@@ -1,5 +1,6 @@
 'use client';
 
+import DefaultAvatar from '@/components/DefaultAvatar';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -421,9 +422,11 @@ export default function ViewEmployeePage() {
               // eslint-disable-next-line @next/next/no-img-element
               <img data-photo src={e.profile_photo_url} alt="" className="w-11 h-11 rounded-xl object-cover shrink-0 bg-white" />
             ) : (
-              <span data-photo className="w-11 h-11 rounded-xl bg-indigo-100 text-indigo-700 font-bold flex items-center justify-center shrink-0">
-                {`${e.first_name?.[0] || ''}${e.last_name?.[0] || ''}`.toUpperCase()}
-              </span>
+              <DefaultAvatar className="w-11 h-11 rounded-xl">
+                <span data-photo className="w-11 h-11 rounded-xl bg-indigo-100 text-indigo-700 font-bold flex items-center justify-center shrink-0">
+                  {`${e.first_name?.[0] || ''}${e.last_name?.[0] || ''}`.toUpperCase()}
+                </span>
+              </DefaultAvatar>
             )}
             <span className="text-lg font-bold truncate max-w-[16rem] shrink-0">{fullName(e)}</span>
             <div className="flex-1 min-w-0">
@@ -491,9 +494,11 @@ export default function ViewEmployeePage() {
               // eslint-disable-next-line @next/next/no-img-element
               <img data-photo src={e.profile_photo_url} alt="" className="w-48 h-48 rounded-2xl object-cover shadow-md bg-white" />
             ) : (
-              <div data-photo className="w-48 h-48 rounded-2xl shadow-md bg-indigo-100 text-indigo-700 text-5xl font-bold flex items-center justify-center">
-                {`${e.first_name?.[0] || ''}${e.last_name?.[0] || ''}`.toUpperCase()}
-              </div>
+              <DefaultAvatar className="w-48 h-48 rounded-2xl shadow-md">
+                <div data-photo className="w-48 h-48 rounded-2xl shadow-md bg-indigo-100 text-indigo-700 text-5xl font-bold flex items-center justify-center">
+                  {`${e.first_name?.[0] || ''}${e.last_name?.[0] || ''}`.toUpperCase()}
+                </div>
+              </DefaultAvatar>
             )}
           </div>
           <div className="space-y-3.5 pt-2">

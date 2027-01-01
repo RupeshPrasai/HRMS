@@ -8,9 +8,11 @@ import CategoryGlyph, { CalendarHeart } from '@/components/CategoryGlyph';
 import NewPolicyWizard from '@/components/NewPolicyWizard';
 import CategoryDialog from '@/components/CategoryDialog';
 import PolicyHistoryDialog from '@/components/PolicyHistoryDialog';
+import EventPolicyDialog from '@/components/EventPolicyDialog';
+import { addNepalLeave, hasNepalLeave } from '@/lib/nepalLeave';
 import DefaultHours from '@/components/DefaultHours';
 import AddEmployeesModal, { EmployeeRow, fullName } from '@/components/AddEmployeesModal';
-import { CategorySettings, PolicyType, TimeOffCategory, TimeOffPolicy, loadTimeOff, logged, newId, saveTimeOff } from '@/lib/timeOff';
+import { CategorySettings, EventRules, PolicyType, TimeOffCategory, TimeOffPolicy, eventText, loadTimeOff, logged, newId, saveTimeOff } from '@/lib/timeOff';
 
 
 const pill = 'rounded-full border border-indigo-600 bg-white px-4 py-1.5 text-sm font-medium text-gray-900 hover:bg-indigo-50';
@@ -71,7 +73,7 @@ type Dialog =
   | { kind: 'new-policy'; categoryId: string; type: PolicyType }
   | { kind: 'rename-policy'; policy: TimeOffPolicy };
 
-const TYPE_LABELS: Record<PolicyType, string> = { accrual: 'Accruing Policy', flexible: 'Flexible Policy', manual: 'Manually Managed Policy' };
+const TYPE_LABELS: Record<PolicyType, string> = { accrual: 'Accruing Policy', flexible: 'Flexible Policy', manual: 'Manually Managed Policy', event: 'Per Event Policy' };
 
 const DIALOG_TITLES: Record<Dialog['kind'], string> = {
   'rename-category': 'Rename Category',
@@ -159,6 +161,8 @@ export default function TimeOffPage() {
   // The accruing policy open in the wizard for editing.
   const [editing, setEditing] = useState<TimeOffPolicy | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  // The per-event policy form: a new one in a category, or an existing one.
+  const [eventForm, setEventForm] = useState<{ categoryId: string; policy?: TimeOffPolicy } | null>(null);
   // The settings screen open in place of the overview, if any.
   const [screen, setScreen] = useState<'' | 'hours' | 'import'>('');
 
@@ -227,7 +231,7 @@ export default function TimeOffPage() {
   // Members are not copied: they can only be on one policy in the category.
   const duplicatePolicy = (target: TimeOffPolicy) => {
     const id = newId();
-    const copy: TimeOffPolicy = { id, name: `${target.name} (Copy)`, type: target.type, accrual: target.accrual, member_ids: [], history: logged({}, `Duplicated from "${target.name}"`) };
+    const copy: TimeOffPolicy = { id, name: `${target.name} (Copy)`, type: target.type, accrual: target.accrual, event: target.event, member_ids: [], history: logged({}, `Duplicated from "${target.name}"`) };
     updatePolicies((list, c) => (c.id === category?.id ? [...list, copy] : list));
     setPolicyId(id);
   };
@@ -260,6 +264,19 @@ export default function TimeOffPage() {
         return { ...c, policies: [...others.map((p) => ({ ...p, member_ids: p.member_ids.filter((id) => !target.member_ids.includes(id)) })), saved] };
       }),
     );
+
+  const saveEvent = (name: string, event: EventRules) => {
+    if (!eventForm) return;
+    const { categoryId, policy: target } = eventForm;
+    const id = target?.id ?? newId();
+    updatePolicies((list, c) => {
+      if (c.id !== categoryId) return list;
+      if (!target) return [...list, { id, name, type: 'event', event, member_ids: [], history: logged({}, 'Policy created') }];
+      return list.map((p) => (p.id === id ? { ...p, name, event, history: logged(p, 'Policy settings edited') } : p));
+    });
+    setEventForm(null);
+    setPolicyId(id);
+  };
 
   if (wizardFor !== null) {
     const closeWizard = () => {
@@ -346,7 +363,8 @@ export default function TimeOffPage() {
               <button
                 type="button"
                 onClick={() => {
-                  // Only accruing policies have a setup to edit; the others just have a name.
+                  // Accruing and per-event policies have a setup to edit; the others just have a name.
+                  if (policy.type === 'event') return setEventForm({ categoryId: category.id, policy });
                   if (policy.type !== 'accrual') return setDialog({ kind: 'rename-policy', policy });
                   setEditing(policy);
                   setWizardFor(category.id);
@@ -370,12 +388,18 @@ export default function TimeOffPage() {
                           { label: 'Policy Edit History', onClick: () => setHistoryOpen(true) },
                           { label: 'Duplicate Policy', onClick: () => duplicatePolicy(policy) },
                         ]
-                      : [{ label: 'Rename Policy', onClick: () => setDialog({ kind: 'rename-policy', policy }) }]),
+                      : policy.type === 'event'
+                        ? [
+                            { label: 'Policy Edit History', onClick: () => setHistoryOpen(true) },
+                            { label: 'Duplicate Policy', onClick: () => duplicatePolicy(policy) },
+                          ]
+                        : [{ label: 'Rename Policy', onClick: () => setDialog({ kind: 'rename-policy', policy }) }]),
                     { label: 'Delete Policy', onClick: () => deletePolicy(policy) },
                   ]}
                 />
               </div>
             </div>
+            {policy.event && <p className="text-sm text-gray-900">{eventText(policy.event)}</p>}
             {members.length === 0 ? (
               <div className="py-16 text-center">
                 <svg viewBox="0 0 24 24" className="mx-auto h-32 w-32 text-gray-400" fill="currentColor" aria-hidden>
@@ -416,9 +440,16 @@ export default function TimeOffPage() {
                 ]}
               />
             </div>
-            <button type="button" onClick={() => newPolicy()} className={pill}>
-              ⊕ New Policy
-            </button>
+            <div className="flex flex-wrap gap-3">
+              <button type="button" onClick={() => newPolicy()} className={pill}>
+                ⊕ New Policy
+              </button>
+              {!hasNepalLeave(categories) && (
+                <button type="button" onClick={() => update(addNepalLeave(categories))} className={pill}>
+                  ⊕ Add Nepal Labour Act Leave
+                </button>
+              )}
+            </div>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
               {categories.map((c) => (
                 <div key={c.id} className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
@@ -473,11 +504,14 @@ export default function TimeOffPage() {
           onClose={() => setTypingFor('')}
           onChoose={(type) => {
             if (type === 'accrual') setWizardFor(typingFor);
+            else if (type === 'event') setEventForm({ categoryId: typingFor });
             else setDialog({ kind: 'new-policy', categoryId: typingFor, type });
             setTypingFor('');
           }}
         />
       )}
+
+      {eventForm && <EventPolicyDialog policy={eventForm.policy} onClose={() => setEventForm(null)} onSave={saveEvent} />}
 
       {addingCategory && (
         <CategoryDialog
@@ -496,7 +530,8 @@ export default function TimeOffPage() {
       {pickerOpen && policy && category && (
         <AddEmployeesModal
           levelName={policy.name}
-          candidates={employees.filter((e) => !policy.member_ids.includes(e.id))}
+          // Someone with no gender on record is still listed.
+          candidates={employees.filter((e) => !policy.member_ids.includes(e.id) && (!policy.event || policy.event.eligible === 'all' || !e.gender || e.gender === policy.event.eligible))}
           levelOf={(id) => category.policies.find((p) => p.member_ids.includes(id))?.name ?? ''}
           onClose={() => setPickerOpen(false)}
           forPolicy

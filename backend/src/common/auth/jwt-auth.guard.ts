@@ -4,7 +4,7 @@ import { PrismaService } from '../database/prisma.service';
 import { requestContext } from '../request-context';
 import { resolveScope } from './access-scope';
 import type { AuthUser } from './auth-user';
-import { ANY_USER, IS_PUBLIC, RESOURCE } from './decorators';
+import { ANY_USER, IS_PUBLIC, PENDING_PASSWORD_OK, RESOURCE } from './decorators';
 import { verifyAccessToken } from './jwt';
 import { ADMIN_ROLE, Action } from './permissions';
 
@@ -48,10 +48,14 @@ export class JwtAuthGuard implements CanActivate {
       last_name: user.last_name,
       employee_id: user.employee_id,
       sessionId: payload.sid,
+      must_change_password: user.must_change_password,
       roles: user.roles.map((r) => r.name),
       permissions: [...new Set(user.roles.flatMap((r) => r.permissions.map((p) => `${p.resource}:${p.action}`)))],
     };
     request.user = authUser;
+    if (user.must_change_password && !meta<boolean>(PENDING_PASSWORD_OK)) {
+      throw new ForbiddenException({ code: 'PASSWORD_CHANGE_REQUIRED', message: 'Set a new password to continue' });
+    }
     const scope = await resolveScope(this.prisma, authUser.roles, authUser.employee_id);
     const store = requestContext.getStore();
     if (store) {

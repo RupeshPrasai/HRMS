@@ -1,4 +1,5 @@
-// Saved access levels. Stored in this browser's localStorage until the backend endpoint exists.
+// Access levels, saved on the server.
+import { apiClient } from '@/lib/api';
 
 export type Access = 'none' | 'view' | 'edit' | 'edit-approval';
 export type LevelType = 'employee' | 'manager' | 'custom';
@@ -12,6 +13,8 @@ export interface AccessLevelRecord {
   access: Record<string, Access>;
   /** Employee ids assigned to this level. */
   member_ids: string[];
+  /** The level of everyone who is in no other one. */
+  is_default: boolean;
   created_at: string;
 }
 
@@ -24,41 +27,29 @@ export const LEVEL_TYPES: { type: LevelType; title: string; groupTitle: string }
 export const levelTitle = (type: LevelType) => LEVEL_TYPES.find((t) => t.type === type)?.title ?? '';
 export const levelGroupTitle = (type: LevelType) => LEVEL_TYPES.find((t) => t.type === type)?.groupTitle ?? '';
 
+// Where levels were kept before. They are moved to the server once, then removed here.
 const STORAGE_KEY = 'access-levels.v1';
 
-export function loadLevels(): AccessLevelRecord[] {
-  if (typeof window === 'undefined') return [];
+async function importBrowserLevels() {
+  const saved = window.localStorage.getItem(STORAGE_KEY);
+  if (!saved) return;
   try {
-    const rows = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || '[]') as Partial<AccessLevelRecord>[];
-    // Levels saved before member_ids existed get an empty list.
-    return rows.map((r) => ({ ...r, member_ids: r.member_ids ?? [], access: r.access ?? {} }) as AccessLevelRecord);
+    await apiClient.importAccessLevels(JSON.parse(saved));
+    window.localStorage.removeItem(STORAGE_KEY);
   } catch {
-    return [];
+    // Only an administrator may import; the browser copy stays until one does.
   }
 }
 
-export function addLevel(input: Omit<AccessLevelRecord, 'id' | 'created_at' | 'member_ids'>): AccessLevelRecord {
-  const record: AccessLevelRecord = {
-    ...input,
-    id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    member_ids: [],
-    created_at: new Date().toISOString(),
-  };
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify([...loadLevels(), record]));
-  return record;
+export async function loadLevels(): Promise<AccessLevelRecord[]> {
+  await importBrowserLevels();
+  return (await apiClient.getAccessLevels()).data;
 }
 
-export function setMembers(id: string, memberIds: string[]) {
-  window.localStorage.setItem(
-    STORAGE_KEY,
-    JSON.stringify(loadLevels().map((l) => (l.id === id ? { ...l, member_ids: memberIds } : l))),
-  );
-}
+type Values = Pick<AccessLevelRecord, 'name' | 'description' | 'access'>;
 
-export function updateLevel(id: string, changes: Pick<AccessLevelRecord, 'name' | 'description' | 'access'>) {
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(loadLevels().map((l) => (l.id === id ? { ...l, ...changes } : l))));
-}
-
-export function removeLevel(id: string) {
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(loadLevels().filter((l) => l.id !== id)));
-}
+export const addLevel = async (input: Values & { type: LevelType }): Promise<string> => (await apiClient.createAccessLevel(input)).data.id;
+export const updateLevel = (id: string, changes: Values) => apiClient.updateAccessLevel(id, changes);
+export const removeLevel = (id: string) => apiClient.deleteAccessLevel(id);
+/** Moves these employees into the level, out of any other. */
+export const addMembers = (id: string, employeeIds: string[]) => apiClient.setAccessLevelMembers(id, employeeIds);

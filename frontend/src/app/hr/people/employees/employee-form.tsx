@@ -1,5 +1,6 @@
 'use client';
 
+import DefaultAvatar from '@/components/DefaultAvatar';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
@@ -651,7 +652,9 @@ export default function EmployeeForm({ editId }: { editId?: string }) {
                     // eslint-disable-next-line @next/next/no-img-element
                     <img data-photo src={photo} alt="" className="w-16 h-16 rounded-full object-cover" />
                   ) : (
-                    <span data-photo className="w-16 h-16 rounded-full bg-gray-100 flex items-center justify-center text-2xl">👤</span>
+                    <DefaultAvatar className="w-16 h-16 rounded-full">
+                      <span data-photo className="w-16 h-16 rounded-full bg-gray-100 flex items-center justify-center text-2xl">👤</span>
+                    </DefaultAvatar>
                   )}
                   <span>
                     <span className="block text-sm font-semibold text-gray-800">Upload Profile Photo</span>

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { useChosenIcons } from '@/lib/stepIcons';
+import { useDirectorySettings } from '@/lib/directory';
 
 const ICON_PATHS: Record<string, string> = {
   home: 'M3 10.5L12 3l9 7.5V21h-6v-6H9v6H3z',
@@ -17,6 +18,7 @@ const ICON_PATHS: Record<string, string> = {
   chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
   settings: 'M12 15a3 3 0 100-6 3 3 0 000 6zM19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z',
   help: 'M12 21a9 9 0 100-18 9 9 0 000 18zM9.1 9a3 3 0 115.8 1c0 2-3 3-3 3M12 17h.01',
+  bot: 'M5 9h14v10H5zM12 9V5M9 13h.01M15 13h.01M9 16h6M2 13v3M22 13v3',
   chevronDown: 'M6 9l6 6 6-6',
   chevronRight: 'M9 6l6 6-6 6',
 };
@@ -40,7 +42,7 @@ type NavItem =
   | { label: string; icon: string; href: string }
   | { label: string; icon: string; submenu: { label: string; href: string }[] };
 
-// Only People > Employees and Administration > Settings are shown for now.
+// Only People, Agents and Administration > Settings are shown for now.
 // Other menu items are hidden (not deleted); add them back here when their features are built.
 const NAV_ITEMS: NavItem[] = [
   {
@@ -50,14 +52,29 @@ const NAV_ITEMS: NavItem[] = [
       { label: 'Employees', href: '/hr/people/employees' },
     ],
   },
+  {
+    label: 'Agents',
+    icon: 'bot',
+    submenu: [
+      { label: 'All Agents', href: '/agents' },
+      { label: 'Add Agent', href: '/agents/new' },
+    ],
+  },
 ];
 
 export function DashboardSidebar() {
   const pathname = usePathname();
+  const { settings: directory } = useDirectorySettings();
+  // Company Directory is listed only for those the directory settings allow.
+  const navItems = NAV_ITEMS.map((item) =>
+    item.label === 'People' && 'submenu' in item && (directory?.canViewDirectory || directory?.canViewOrgChart)
+      ? { ...item, submenu: [...item.submenu, { label: 'Company Directory', href: '/hr/people/directory' }] }
+      : item
+  );
 
   // Which menu section a page belongs to. Only one section is open at a time.
   const sectionOf = (path: string) =>
-    path.startsWith('/hr/people') ? 'People' : path.startsWith('/admin/setup') || path.startsWith('/help') ? 'Administration' : null;
+    path.startsWith('/hr/people') ? 'People' : path.startsWith('/agents') ? 'Agents' : path.startsWith('/admin/setup') || path.startsWith('/help') ? 'Administration' : null;
 
   const [openMenu, setOpenMenu] = useState<string | null>(() => sectionOf(pathname));
 
@@ -70,7 +87,7 @@ export function DashboardSidebar() {
   // Accordion: opening one section closes the others.
   const toggleMenu = (label: string) => setOpenMenu((prev) => (prev === label ? null : label));
 
-  const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+  const isActive = (href: string) => pathname === href || (href !== '/agents' && pathname.startsWith(`${href}/`));
   const tone = (active: boolean) =>
     active
       ? 'bg-[rgb(var(--h-fg)/0.18)] text-[rgb(var(--h-fg))]'
@@ -86,7 +103,7 @@ export function DashboardSidebar() {
       </div>
 
       <nav className="px-3 pt-5 space-y-1 flex-1 overflow-y-auto">
-        {NAV_ITEMS.map((item) => {
+        {navItems.map((item) => {
           const hasSubmenu = 'submenu' in item;
           const isExpanded = openMenu === item.label;
 
@@ -144,7 +161,8 @@ export function DashboardSidebar() {
           </button>
           {(openMenu === 'Administration') && (
             <div className="mt-1 space-y-1 pl-6">
-              <Link href="/admin/setup">
+              {/* Already on Settings the link changes nothing, so the page is told to go back to its start. */}
+              <Link href="/admin/setup" onClick={() => window.dispatchEvent(new Event('setup:home'))}>
                 <div className={`flex items-center gap-3 h-10 px-4 rounded-xl text-[13px] transition ${tone(isActive('/admin/setup'))}`}>
                   <MenuIcon label="Settings" name="settings" className="w-4 h-4" />
                   Settings

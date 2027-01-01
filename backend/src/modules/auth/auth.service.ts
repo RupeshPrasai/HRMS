@@ -139,11 +139,30 @@ export class AuthService {
     });
     if (!claimed.count) throw invalid;
 
-    await this.prisma.user.update({ where: { id: row.user_id }, data: { password_hash: await hashPassword(password) } });
+    await this.prisma.user.update({ where: { id: row.user_id }, data: { password_hash: await hashPassword(password), must_change_password: false } });
     await this.prisma.refreshToken.deleteMany({ where: { user_id: row.user_id } });
     this.failures.delete(row.user.username.toLowerCase());
     this.failures.delete(row.user.email.toLowerCase());
     return { message: 'Password changed. You can sign in now.' };
+  }
+
+  /** The signed-in user replaces their own password. Other devices are signed out. */
+  async changePassword(user: AuthUser, currentPassword: string, newPassword: string) {
+    const row = await this.prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    // 400, not 401: a typo must not end the session.
+    if (!(await verifyPassword(currentPassword, row.password_hash))) {
+      throw new BadRequestException('The current password is wrong');
+    }
+    if (newPassword === currentPassword) {
+      throw new BadRequestException('The new password must be different from the current one');
+    }
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { password_hash: await hashPassword(newPassword), must_change_password: false },
+    });
+    await this.prisma.refreshToken.deleteMany({ where: { user_id: user.id, session_id: { not: user.sessionId } } });
+    await this.prisma.passwordResetToken.deleteMany({ where: { user_id: user.id } });
+    return { message: 'Password changed' };
   }
 
   me(user: AuthUser) {
@@ -202,6 +221,7 @@ export class AuthService {
         first_name: user.first_name,
         last_name: user.last_name,
         employee_id: user.employee_id,
+        must_change_password: user.must_change_password,
         roles: user.roles.map((r) => r.name),
         permissions: [...new Set(user.roles.flatMap((r) => r.permissions.map((p) => `${p.resource}:${p.action}`)))],
       },

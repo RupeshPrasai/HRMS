@@ -9,6 +9,7 @@ export interface EmployeeRow {
   first_name: string;
   last_name: string;
   employee_id?: string;
+  gender?: string | null;
   job_title?: string;
   employment_status?: string;
   work_location?: string;

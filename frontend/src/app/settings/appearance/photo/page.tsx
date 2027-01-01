@@ -2,6 +2,7 @@
 
 import { CATEGORIES, styleAttr } from '@/lib/fieldStyles';
 import { useFieldChoice } from '@/lib/useFieldChoice';
+import { AVATARS, applyAvatar, useDefaultAvatar } from '@/lib/avatar';
 
 function Person({ className }: { className: string }) {
   return (
@@ -14,6 +15,7 @@ function Person({ className }: { className: string }) {
 
 export default function PhotoStylePage() {
   const [style, choose] = useFieldChoice('photo');
+  const avatar = useDefaultAvatar();
 
   return (
     <div className="p-8 max-w-3xl">
@@ -39,6 +41,33 @@ export default function PhotoStylePage() {
             <span className="block mt-3 text-sm font-medium text-gray-800">{o.label}</span>
             <span className="block text-xs text-gray-500">{o.note}</span>
             {style === key && <span className="block text-xs text-indigo-700">Selected</span>}
+          </button>
+        ))}
+      </div>
+
+      <h2 className="text-lg font-bold text-gray-900 mt-8">Default Avatar</h2>
+      <p className="text-sm text-gray-600 mt-1 mb-4">Shown for anyone who has no photo. It is saved on this browser.</p>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        {Object.entries(AVATARS).map(([key, o]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => applyAvatar(key)}
+            aria-pressed={avatar === key}
+            className={`rounded-xl border-2 p-4 text-center transition ${
+              avatar === key ? 'border-indigo-600 bg-indigo-50' : 'border-gray-200 bg-white hover:border-gray-300'
+            }`}
+          >
+            <span className="flex justify-center">
+              {o.src ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img data-photo src={o.src} alt="" className="w-20 h-20 rounded-2xl" />
+              ) : (
+                <span data-photo className="w-20 h-20 rounded-2xl bg-indigo-100 text-indigo-700 text-2xl font-bold flex items-center justify-center">AB</span>
+              )}
+            </span>
+            <span className="block mt-3 text-sm font-medium text-gray-800">{o.label}</span>
+            {avatar === key && <span className="block text-xs text-indigo-700">Selected</span>}
           </button>
         ))}
       </div>

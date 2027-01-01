@@ -13,6 +13,8 @@ import { useRouter } from 'next/navigation';
 import DraftsPanel, { Draft } from './drafts-panel';
 import OrgChart from './org-chart';
 import Directory from './directory';
+import { useDirectorySettings } from '@/lib/directory';
+import DefaultAvatar from '@/components/DefaultAvatar';
 
 interface Employee {
   id: string;
@@ -30,7 +32,7 @@ interface Employee {
   mobile: string | null;
   office_phone: string | null;
   details: string | null;
-  department: { name: string } | null;
+  department: { name: string; division?: { name: string } | null } | null;
   reporting_manager: { id: string; first_name: string; last_name: string; job_title: string } | null;
   department_id: string;
   employment_type: string;
@@ -43,7 +45,6 @@ interface WorkLocation {
   company_id: string;
   city: string | null;
   country: string | null;
-  geo_zone: string | null;
   time_zone: string | null;
 }
 
@@ -78,7 +79,7 @@ const startDate = (iso: string) =>
   iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '-';
 
 // Values typed on the employee form that have no column of their own.
-function extras(e: Employee): { work_extension?: string; linkedin_url?: string; twitter_feed?: string } {
+function extras(e: Employee): { work_extension?: string; linkedin_url?: string; twitter_feed?: string; social_links_facebook_url?: string } {
   try {
     return e.details ? JSON.parse(e.details) : {};
   } catch {
@@ -144,14 +145,19 @@ function Avatar({ e, size }: { e: Employee; size: string }) {
     // eslint-disable-next-line @next/next/no-img-element
     <img data-photo src={e.profile_photo_url} alt="" className={`${size} rounded-full object-cover`} />
   ) : (
+    <DefaultAvatar className={`${size} rounded-full`}>
     <span data-photo className={`${size} shrink-0 rounded-full font-semibold flex items-center justify-center ${AVATAR_CLASS[(e.first_name.charCodeAt(0) + e.last_name.charCodeAt(0) || 0) % AVATAR_CLASS.length]}`}>
       {initials(e.first_name, e.last_name)}
     </span>
+    </DefaultAvatar>
   );
 }
 
 export default function EmployeesPage() {
   const selected = useSelectedCompanyId();
+  // The org chart and directory views follow Settings > Company Directory.
+  const { settings: directory } = useDirectorySettings();
+  const views = VIEWS.filter(([v]) => (v !== 'org' || directory?.canViewOrgChart) && (v !== 'directory' || directory?.canViewDirectory));
   const router = useRouter();
   // Only the superuser (Admin role) may edit or delete. The server enforces the same rule.
   const isSuperuser = useAuthStore((s) => !!s.user?.roles?.includes('Admin'));
@@ -161,7 +167,7 @@ export default function EmployeesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [tab, setTab] = useState<Status | 'ALL' | 'DRAFTS'>('ALL');
-  const [layout, setLayout] = useState<View>('table');
+  const [chosenLayout, setLayout] = useState<View>('table');
   const [search, setSearch] = useState('');
   const [department, setDepartment] = useState('');
   const [location, setLocation] = useState('');
@@ -234,6 +240,8 @@ export default function EmployeesPage() {
     ['DRAFTS', 'Drafts', drafts.length],
   ];
   const q = search.trim().toLowerCase();
+  // A view the settings do not allow falls back to the table.
+  const layout: View = views.some(([v]) => v === chosenLayout) ? chosenLayout : 'table';
   const column = COLUMNS.find((c) => c.key === sort.key)!;
   const shown = inScope
     .filter(
@@ -365,7 +373,8 @@ export default function EmployeesPage() {
         photo: e.profile_photo_url,
         place: [place?.city, place?.country].filter(Boolean).join(', ') || e.work_location || '',
         timeZone: place?.time_zone || null,
-        region: place?.geo_zone || '',
+        division: e.department?.division?.name || '',
+        facebook: profileLink(extra.social_links_facebook_url, 'facebook.com'),
         email: emailOf(e),
         workPhone: e.office_phone || '',
         extension: extra.work_extension || '',
@@ -441,7 +450,7 @@ export default function EmployeesPage() {
               ))}
             </select>
             <div className="ml-auto flex rounded-lg border border-gray-300 bg-white overflow-hidden">
-              {VIEWS.map(([v, label]) => (
+              {views.map(([v, label]) => (
                 <button
                   key={v}
                   type="button"
@@ -542,7 +551,8 @@ export default function EmployeesPage() {
             ) : layout === 'directory' ? (
               <Directory
                 people={directoryPeople()}
-                onViewInChart={viewInChart}
+                fields={directory!.fields}
+                onViewInChart={directory!.canViewOrgChart ? viewInChart : undefined}
                 actions={(id) => rowActions(shown.find((e) => e.id === id)!)}
                 onOpen={openView}
               />

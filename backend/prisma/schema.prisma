@@ -50,6 +50,7 @@ model Organization {
   skills            Skill[]
   job_profiles      JobProfile[]
   business_units    BusinessUnit[]
+  holidays          Holiday[]
 
   @@map("organizations")
 }
@@ -629,6 +630,7 @@ model OrganizationTreeNode {
 
 model Employee {
   id                String    @id @default(cuid())
+  access_level      AccessLevelMember?
   headed_business_units BusinessUnit[] @relation("BusinessUnitHead")
   headed_divisions  Division[] @relation("DivisionHead")
   budgeted_divisions Division[] @relation("DivisionBudgetOwner")
@@ -825,12 +827,16 @@ model User {
   password_hash     String
 
   first_name        String?
+  middle_name       String?
   last_name         String?
 
   employee_id       String?   // Link to employee if applicable
 
   // Status
   is_active         Boolean  @default(true)
+  must_change_password Boolean @default(false) // set for passwords someone else chose
+  deactivated_at    DateTime?
+  deactivation_reason String?
   email_verified    Boolean  @default(false)
   mfa_enabled       Boolean  @default(false)
 
@@ -927,6 +933,28 @@ model AuditLog {
   @@index([performed_by])
   @@index([created_at])
   @@map("audit_logs")
+}
+
+model Holiday {
+  id              String   @id @default(cuid())
+  organization_id String
+  name            String
+  date            DateTime
+  type            String   @default("PUBLIC") // PUBLIC, OPTIONAL
+  country         String?  // null = all countries
+  description     String?
+  end_date        DateTime? // null = single day
+  hidden          Boolean  @default(false) // only shown to the people it is assigned to
+  audience        String?  // JSON: who the holiday is for
+  pay             String?  // JSON: holiday hours or pay rate multiplier
+
+  created_at      DateTime @default(now())
+  updated_at      DateTime @updatedAt
+
+  organization    Organization @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+
+  @@index([organization_id, date])
+  @@map("holidays")
 }
 
 model FiscalYear {
@@ -1129,4 +1157,50 @@ model EmployeeDraft {
   updated_at DateTime @updatedAt
 
   @@map("employee_drafts")
+}
+
+// One row ("default"): who sees the company directory and org chart, and which fields. JSON in `config`.
+model DirectorySetting {
+  id         String   @id
+  config     String
+  updated_at DateTime @updatedAt
+
+  @@map("directory_settings")
+}
+
+// Field-level access for employees and managers. Phase 1 stores it; it is not enforced yet.
+model AccessLevel {
+  id          String   @id @default(cuid())
+  type        String   // employee, manager, custom
+  name        String
+  description String   @default("")
+  access      String   @default("{}") // JSON: add-employee-form field key -> view | edit | edit-approval
+  is_default  Boolean  @default(false) // applies to everyone who is in no other level
+  created_at  DateTime @default(now())
+  updated_at  DateTime @updatedAt
+
+  members     AccessLevelMember[]
+
+  @@map("access_levels")
+}
+
+model AccessLevelMember {
+  id          String      @id @default(cuid())
+  employee_id String      @unique // one level per employee
+  level_id    String
+
+  level       AccessLevel @relation(fields: [level_id], references: [id], onDelete: Cascade)
+  employee    Employee    @relation(fields: [employee_id], references: [id], onDelete: Cascade)
+
+  @@index([level_id])
+  @@map("access_level_members")
+}
+
+// One row ("default"): design and branding of the sign-in page. JSON in `config`.
+model LoginPageSetting {
+  id         String   @id
+  config     String
+  updated_at DateTime @updatedAt
+
+  @@map("login_page_settings")
 }

@@ -16,6 +16,12 @@ const CHOICES: { type: PolicyType; title: string; note: string; icon: string }[]
     note: 'There is no balance to deduct from, but I still want time off requests to be approved and tracked.',
     icon: 'M7 3h10M7 21h10M8 3v3l4 6-4 6v3M16 3v3l-4 6 4 6v3',
   },
+  {
+    type: 'event',
+    title: "It's given per event",
+    note: 'A fixed number of days each time, such as maternity or mourning leave.',
+    icon: 'M7 2v3M17 2v3M4 9h16M5 5h14a1 1 0 011 1v13a1 1 0 01-1 1H5a1 1 0 01-1-1V6a1 1 0 011-1zM12 12v5M9.5 14.5h5',
+  },
 ];
 
 const Icon = ({ path, className }: { path: string; className: string }) => (

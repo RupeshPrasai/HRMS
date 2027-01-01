@@ -250,6 +250,13 @@ export default function AccrualSetup({
               // A day picked for Monthly may be too late to be the first of two.
               onChange({ frequency: next, ...(next === 'twiceMonthly' && !(accrual.firstDay in FIRST_HALF) && { firstDay: '1' }) });
             }} />
+            {frequency === 'daysWorked' && (
+              <>
+                <span>for every</span>
+                <NumberInput aria="Days worked" value={accrual.workedDays} onChange={(workedDays) => onChange({ workedDays })} />
+                <span>days worked</span>
+              </>
+            )}
             {(frequency === 'weekly' || frequency === 'fortnightly') && (
               <>
                 <span>on</span>
@@ -399,6 +406,10 @@ export default function AccrualSetup({
             </label>
             <Help text={`E.g. An employee has -16 time off ${unit} as of Dec 31st, but on Jan 1st, their negative ${unit} will be forgiven and reset to 0.`} />
           </div>
+          <label className={`flex items-center gap-2 text-sm text-gray-900 ${accrual.encashOnExit ? 'font-semibold' : ''}`}>
+            <input type="checkbox" checked={accrual.encashOnExit} onChange={(e) => onChange({ encashOnExit: e.target.checked })} className="h-4 w-4 accent-indigo-600" />
+            Pay out the unused balance when an employee leaves the company
+          </label>
         </fieldset>
       </Card>
 
@@ -420,6 +431,19 @@ export default function AccrualSetup({
               {showReceived && <ReceivedTimeDialog onClose={() => setShowReceived(false)} />}
             </div>
           </div>
+          <label className="flex flex-wrap items-center gap-2 text-sm text-gray-900">
+            Require a document for leave longer than
+            <input
+              type="number"
+              min={0}
+              step="any"
+              disabled={locked}
+              value={accrual.documentAfter}
+              onChange={(e) => onChange({ documentAfter: e.target.value })}
+              className={`${box} w-20 border-gray-400 px-3 py-2 disabled:opacity-60`}
+            />
+            days in a row <span className="text-xs text-gray-600">(leave empty if never)</span>
+          </label>
           {milestones.length > 0 && (
             <div>
               <p className="mb-1 text-sm text-gray-900">Transition employees to new Milestones...</p>

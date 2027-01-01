@@ -64,14 +64,6 @@ const allSettingsMenu: SettingsMenuItem[] = [
     ],
   },
   {
-    label: 'Company Directory',
-    icon: '📞',
-    submenu: [
-      { label: 'Directory Settings', href: '/settings/directory/settings' },
-      { label: 'Visibility Rules', href: '/settings/directory/visibility' },
-    ],
-  },
-  {
     label: 'Email Alerts',
     icon: '📧',
     href: '/settings/email-alerts',
@@ -170,17 +162,30 @@ const allSettingsMenu: SettingsMenuItem[] = [
     href: '/settings/access-level',
   },
   {
+    label: 'Company Directory',
+    icon: '📞',
+    href: '/settings/directory/settings',
+  },
+  {
     label: 'Time Off',
     icon: '🏖️',
     href: '/settings/timeoff',
   },
   {
+    label: 'Training',
+    icon: '🎓',
+    href: '/settings/training',
+  },
+  {
     label: 'Appearance',
     icon: '🎨',
     submenu: [
+      { label: 'Sign-in Page', href: '/settings/appearance/login' },
       { label: 'Button & Header Color', href: '/settings/appearance' },
       { label: 'Form Field Style', href: '/settings/appearance/text-box' },
+      { label: 'Font Style', href: '/settings/appearance/font' },
       { label: 'Edit & Delete Buttons', href: '/settings/appearance/actions' },
+      { label: 'Toast Messages', href: '/settings/appearance/toast' },
       { label: 'Employee Photo Style', href: '/settings/appearance/photo' },
       { label: 'Icons', href: '/settings/appearance/icons' },
     ],
@@ -189,7 +194,7 @@ const allSettingsMenu: SettingsMenuItem[] = [
 
 // Only these groups are shown for now. Other groups are kept in allSettingsMenu;
 // add their labels here to show them again.
-const VISIBLE_GROUPS = ['Organization', 'Access Level', 'Time Off', 'Appearance'];
+const VISIBLE_GROUPS = ['Organization', 'Access Level', 'Company Directory', 'Time Off', 'Training', 'Appearance'];
 const settingsMenu = allSettingsMenu.filter((item) => VISIBLE_GROUPS.includes(item.label));
 
 export default function SettingsSidebar() {
@@ -213,7 +218,7 @@ export default function SettingsSidebar() {
         sections[item.label] = true;
       }
     });
-    if (['/settings/users', '/settings/audit'].includes(pathname)) sections.Administration = true;
+    if (pathname.startsWith('/settings/users') || pathname === '/settings/audit') sections.Administration = true;
     setExpandedSection(sections);
   }, [pathname]);
 

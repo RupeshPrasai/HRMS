@@ -199,6 +199,9 @@ function calendarCss(): string {
   // The first and last things in the month bar are the previous and next arrows.
   const arrow = (end: 'first' | 'last') => `[data-cal-head]>:is(button,span):${end}-child`;
   const outlined = 'border:1px solid #9ca3af;border-radius:999px;background:rgb(var(--bg-white));';
+  const pickArrow = `url("data:image/svg+xml,${encodeURIComponent(
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 16'><path d='M1 1v14' stroke='#9ca3af'/><path d='M9 6h9l-4.5 5z' fill='#4b5563'/></svg>",
+  )}")`;
   const roundArrows =
     rule('calendar', 'arrows', '[data-cal-head]', 'background:rgb(var(--bg-gray-50));border-radius:8px 8px 0 0;padding:8px;margin-bottom:0;align-items:center;') +
     rule('calendar', 'arrows', '[data-cal-week]', 'background:rgb(var(--bg-gray-50));border-radius:0 0 8px 8px;font-weight:600;') +
@@ -210,6 +213,16 @@ function calendarCss(): string {
       )
       .join('') +
     rule('calendar', 'arrows', '[data-cal-head] :is(select,span:not(:first-child,:last-child))', `${outlined}padding:2px 8px;font-weight:400;`) +
+    // Month and Year: a divider and a small triangle in place of the browser's own arrow.
+    rule(
+      'calendar',
+      'arrows',
+      '[data-cal-head] :is(select,span:not(:first-child,:last-child))',
+      `appearance:none!important;-webkit-appearance:none!important;min-width:4.75rem;padding:2px 30px 2px 12px!important;text-align:left;background-image:${pickArrow}!important;background-repeat:no-repeat!important;background-position:right 4px center!important;background-size:24px 16px!important;`,
+    ) +
+    rule('calendar', 'arrows', '[data-cal-head] select', 'display:none!important;', '::picker-icon') +
+    // Single-letter weekdays.
+    rule('calendar', 'arrows', '[data-cal-weekrest]', 'display:none;') +
     shape('arrows', '10px') +
     rule('calendar', 'arrows', sel, 'font-weight:700;');
   return (

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useMenuIcons } from '@/lib/menuIcons';
+import { can, useAuthStore } from '@/stores/authStore';
 
 const ALL_SETUP_CATEGORIES = [
   {
@@ -76,17 +77,6 @@ const ALL_SETUP_CATEGORIES = [
     ],
   },
   {
-    id: 'company-directory',
-    title: 'Company Directory',
-    icon: '📞',
-    description: 'Configure employee directory and visibility.',
-    color: 'bg-blue-50 border-blue-200',
-    links: [
-      { label: 'Directory Settings', href: '/settings/directory/settings' },
-      { label: 'Visibility Rules', href: '/settings/directory/visibility' },
-    ],
-  },
-  {
     id: 'email-alerts',
     title: 'Email Alerts',
     icon: '📧',
@@ -136,10 +126,10 @@ const ALL_SETUP_CATEGORIES = [
     title: 'Holidays',
     icon: '🎉',
     description: 'Manage company holidays and schedules.',
+    flat: true,
     color: 'bg-orange-50 border-orange-200',
     links: [
       { label: 'Holiday Calendar', href: '/settings/holidays/calendar' },
-      { label: 'Holiday Rules', href: '/settings/holidays/rules' },
     ],
   },
   {
@@ -223,6 +213,17 @@ const ALL_SETUP_CATEGORIES = [
     ],
   },
   {
+    id: 'company-directory',
+    title: 'Company Directory',
+    icon: '📞',
+    description: 'Configure employee directory and visibility.',
+    color: 'bg-blue-50 border-blue-200',
+    flat: true,
+    links: [
+      { label: 'Company Directory', href: '/settings/directory/settings' },
+    ],
+  },
+  {
     id: 'timeoff',
     title: 'Time Off',
     icon: '🏖️',
@@ -234,15 +235,42 @@ const ALL_SETUP_CATEGORIES = [
     ],
   },
   {
+    id: 'training',
+    title: 'Training',
+    icon: '🎓',
+    description: 'Manage training courses and categories.',
+    color: 'bg-blue-50 border-blue-200',
+    flat: true,
+    links: [
+      { label: 'Training', href: '/settings/training' },
+    ],
+  },
+  {
+    id: 'users',
+    title: 'Users & Roles',
+    icon: '👥',
+    description: 'Create logins, assign roles and manage access.',
+    color: 'bg-indigo-50 border-indigo-200',
+    flat: true,
+    // Listed only for people who may read users; the API enforces the same rule.
+    permission: 'USER:READ',
+    links: [
+      { label: 'Users & Roles', href: '/settings/users' },
+    ],
+  },
+  {
     id: 'appearance',
     title: 'Appearance',
     icon: '🎨',
     description: 'Customize colors, form fields and action buttons.',
     color: 'bg-purple-50 border-purple-200',
     links: [
+      { label: 'Sign-in Page', href: '/settings/appearance/login' },
       { label: 'Button & Header Color', href: '/settings/appearance' },
       { label: 'Form Field Style', href: '/settings/appearance/text-box' },
+      { label: 'Font Style', href: '/settings/appearance/font' },
       { label: 'Edit & Delete Buttons', href: '/settings/appearance/actions' },
+      { label: 'Toast Messages', href: '/settings/appearance/toast' },
       { label: 'Employee Photo Style', href: '/settings/appearance/photo' },
       { label: 'Icons', href: '/settings/appearance/icons' },
     ],
@@ -250,13 +278,18 @@ const ALL_SETUP_CATEGORIES = [
 ];
 
 // Only these categories are shown for now. Add an id here to show another category again.
-const VISIBLE_CATEGORY_IDS = ['org-structure', 'access-level', 'timeoff', 'appearance'];
-const SETUP_CATEGORIES = ALL_SETUP_CATEGORIES.filter((c) => VISIBLE_CATEGORY_IDS.includes(c.id));
+// The order here is the order shown on the page.
+const VISIBLE_CATEGORY_IDS = ['org-structure', 'access-level', 'company-directory', 'timeoff', 'holidays', 'training', 'users', 'appearance'];
+const SETUP_CATEGORIES = VISIBLE_CATEGORY_IDS.flatMap((id) => ALL_SETUP_CATEGORIES.filter((c) => c.id === id));
 
 export default function SetupConfigurationPage() {
   const menuIcon = useMenuIcons();
+  const user = useAuthStore((s) => s.user);
+  const categories = SETUP_CATEGORIES.filter((c) => !('permission' in c) || can(user, c.permission as string));
   const [selectedCategory, setSelectedCategory] = useState(SETUP_CATEGORIES[0]);
   const [selectedLink, setSelectedLink] = useState<{ label: string; href: string } | null>(null);
+  // Bumped on every menu click, so the frame reopens on the page's home even if it is already showing it.
+  const [visit, setVisit] = useState(0);
   // A page in the frame can ask for the whole width.
   const [fullWidth, setFullWidth] = useState(false);
 
@@ -266,6 +299,17 @@ export default function SetupConfigurationPage() {
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
+  }, []);
+
+  // The sidebar's Settings link, clicked while this page is already open.
+  useEffect(() => {
+    const goHome = () => {
+      setSelectedCategory(SETUP_CATEGORIES[0]);
+      setSelectedLink(null);
+      setFullWidth(false);
+    };
+    window.addEventListener('setup:home', goHome);
+    return () => window.removeEventListener('setup:home', goHome);
   }, []);
 
   return (
@@ -283,13 +327,14 @@ export default function SetupConfigurationPage() {
               <h3 className="font-semibold text-gray-900 text-sm">Configuration</h3>
             </div>
             <nav className="p-2 space-y-1 overflow-y-auto flex-1">
-              {SETUP_CATEGORIES.map((category) => (
+              {categories.map((category) => (
                 <button
                   key={category.id}
                   onClick={() => {
                     setSelectedCategory(category);
                     // Flat categories have no submenu: open their page straight away.
                     setSelectedLink(category.flat ? category.links[0] : null);
+                    setVisit((v) => v + 1);
                   }}
                   className={`w-full text-left px-3 py-2 rounded font-medium text-sm transition ${
                     selectedCategory.id === category.id
@@ -314,7 +359,10 @@ export default function SetupConfigurationPage() {
                 {selectedCategory.links.map((link, idx) => (
                   <button
                     key={idx}
-                    onClick={() => setSelectedLink(link)}
+                    onClick={() => {
+                      setSelectedLink(link);
+                      setVisit((v) => v + 1);
+                    }}
                     className={`w-full text-left block px-3 py-2 rounded font-medium text-sm transition ${
                       selectedLink?.href === link.href
                         ? 'bg-indigo-100 header-text border-l-4 border-indigo-600 pl-2'
@@ -333,7 +381,7 @@ export default function SetupConfigurationPage() {
           <div className="flex-1 min-w-0 bg-white border-t border-b border-r border-gray-200 p-0 overflow-hidden">
             {selectedLink ? (
               <iframe
-                key={selectedLink.href}
+                key={`${selectedLink.href}-${visit}`}
                 // A reloaded frame has closed whatever asked for the width.
                 onLoad={() => setFullWidth(false)}
                 src={`${selectedLink.href}?embedded=true`}

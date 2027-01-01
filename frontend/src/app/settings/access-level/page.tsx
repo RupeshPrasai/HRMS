@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { apiClient } from '@/lib/api';
+import { apiClient, getErrorMessage } from '@/lib/api';
 import { ToastContainer, useToast } from '@/components/Toast';
 import AddEmployeesModal, { EmployeeRow, fullName } from '@/components/AddEmployeesModal';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -15,7 +15,7 @@ import {
   addLevel,
   loadLevels,
   removeLevel,
-  setMembers,
+  addMembers as saveMembers,
 } from '@/lib/accessLevels';
 
 const OPTION_TEXT: Record<LevelType, string> = {
@@ -58,8 +58,26 @@ export default function AccessLevelPage() {
   const [deleting, setDeleting] = useState<AccessLevelRecord | null>(null);
   const { toasts, addToast, removeToast } = useToast();
 
+  const reloadLevels = () =>
+    loadLevels()
+      .then(setLevels)
+      .catch((err) => addToast(getErrorMessage(err, 'Could not load the access levels'), 'error'));
+
+  /** Runs a change, reloads, and reports the outcome. */
+  const apply = async (change: () => Promise<unknown>, done?: string) => {
+    try {
+      await change();
+      await reloadLevels();
+      if (done) addToast(done, 'success');
+      return true;
+    } catch (err) {
+      addToast(getErrorMessage(err, 'Could not save'), 'error');
+      return false;
+    }
+  };
+
   useEffect(() => {
-    setLevels(loadLevels());
+    reloadLevels();
     apiClient
       .getUsers()
       .then((r) => {
@@ -76,7 +94,6 @@ export default function AccessLevelPage() {
       .catch(() => setEmployees([]));
   }, []);
 
-  const reloadLevels = () => setLevels(loadLevels());
 
   const selectedLevel = filter.startsWith('level:') ? levels.find((l) => `level:${l.id}` === filter) : undefined;
 
@@ -112,46 +129,32 @@ export default function AccessLevelPage() {
     router.push(`/settings/access-level/new/${type}${qs}`);
   };
 
-  const remove = (id: string) => {
-    removeLevel(id);
-    reloadLevels();
-    if (filter === `level:${id}`) setFilter('all');
+  const remove = async (id: string) => {
+    if ((await apply(() => removeLevel(id))) && filter === `level:${id}`) setFilter('all');
   };
 
   // A copy has the same permissions and no employees.
-  const duplicate = (level: AccessLevelRecord) => {
-    const copy = addLevel({ type: level.type, name: `Copy of ${level.name}`, description: level.description, access: { ...level.access } });
-    reloadLevels();
-    setFilter(`level:${copy.id}`);
-    addToast(`${copy.name} created`, 'success');
+  const duplicate = async (level: AccessLevelRecord) => {
+    const name = `Copy of ${level.name}`;
+    let id = '';
+    const ok = await apply(async () => {
+      id = await addLevel({ type: level.type, name, description: level.description, access: { ...level.access } });
+    }, `${name} created`);
+    if (ok) setFilter(`level:${id}`);
   };
 
+  // An employee has one access level: adding here takes them out of their old one.
   const addMembers = (ids: string[]) => {
     if (!selectedLevel) return;
-    // An employee has one access level: adding here takes them out of their old one.
-    levels.forEach((l) => {
-      if (l.id !== selectedLevel.id && l.member_ids.some((id) => ids.includes(id))) {
-        setMembers(l.id, l.member_ids.filter((id) => !ids.includes(id)));
-      }
-    });
-    setMembers(selectedLevel.id, [...selectedLevel.member_ids, ...ids]);
-    reloadLevels();
     const person = employees.find((e) => e.id === ids[0]);
     const who = ids.length > 1 ? `${ids.length} employees` : person ? fullName(person) : 'Employee';
-    addToast(`${who} added to ${selectedLevel.name}`, 'success');
+    apply(() => saveMembers(selectedLevel.id, ids), `${who} added to ${selectedLevel.name}`);
     setPickerOpen(false);
   };
 
-  // Switching access leaves the employee in the chosen level only; null removes them from every level.
-  const updateAccess = (employeeId: string, levelId: string | null) => {
-    levels.forEach((l) => {
-      const without = l.member_ids.filter((id) => id !== employeeId);
-      const next = l.id === levelId ? [...without, employeeId] : without;
-      if (next.length !== l.member_ids.length || l.id === levelId) setMembers(l.id, next);
-    });
-    reloadLevels();
+  const updateAccess = (employeeId: string, levelId: string) => {
     const target = levels.find((l) => l.id === levelId);
-    addToast(target ? `Access changed to ${target.name}` : 'Access removed', 'success');
+    apply(() => saveMembers(levelId, [employeeId]), `Access changed to ${target?.name}`);
   };
 
   const available = selectedLevel ? employees.filter((e) => !selectedLevel.member_ids.includes(e.id)) : [];
@@ -315,6 +318,7 @@ export default function AccessLevelPage() {
                       </svg>
                       Duplicate Access Level
                     </button>
+                    {!selectedLevel.is_default && (
                     <button
                       type="button"
                       role="menuitem"
@@ -329,6 +333,7 @@ export default function AccessLevelPage() {
                       </svg>
                       Delete Access Level
                     </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -386,7 +391,6 @@ export default function AccessLevelPage() {
                         jobTitle={e.job_title}
                         current={level}
                         levels={levels}
-                        noAccessCount={employees.filter((p) => !levels.some((l) => l.member_ids.includes(p.id))).length}
                         onUpdateAccess={(levelId) => updateAccess(e.id, levelId)}
                         notify={addToast}
                       />

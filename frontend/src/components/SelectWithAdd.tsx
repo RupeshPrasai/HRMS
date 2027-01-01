@@ -15,10 +15,12 @@ interface Props {
   inputClass: string;
   /** Several can be ticked; the value is then the names separated by commas. */
   multiple?: boolean;
+  /** The caller keeps new options (and passes them in defaults) instead of this browser list. */
+  onAdd?: (value: string) => void;
 }
 
 /** A dropdown with an ✕ to empty it and "Add..." at the foot of its list for a new option. */
-export default function SelectWithAdd({ storageKey, defaults, value, onChange, placeholder, noun, inputClass, multiple }: Props) {
+export default function SelectWithAdd({ storageKey, defaults, value, onChange, placeholder, noun, inputClass, multiple, onAdd }: Props) {
   const [custom, setCustom] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -75,7 +77,8 @@ export default function SelectWithAdd({ storageKey, defaults, value, onChange, p
     const v = (multiple ? draft.replace(/,/g, ' ') : draft).trim();
     if (!v) return;
     const existing = options.find((o) => o.toLowerCase() === v.toLowerCase());
-    if (!existing) {
+    if (!existing && onAdd) onAdd(v);
+    else if (!existing) {
       const next = [...custom, v];
       setCustom(next);
       localStorage.setItem(storageKey, JSON.stringify(next));

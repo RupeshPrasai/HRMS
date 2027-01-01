@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { showToast } from '@/components/Toast';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { apiClient, getErrorMessage } from '@/lib/api';
 import { Access, LevelType, addLevel, levelTitle, loadLevels, updateLevel } from '@/lib/accessLevels';
@@ -136,6 +137,9 @@ export default function AccessLevelWizard({ type: newType, levelId }: { type?: L
   const editing = levelId !== undefined;
   const [type, setType] = useState<LevelType>(newType ?? 'employee');
   const [missing, setMissing] = useState(false);
+  // Saving before the level has loaded would blank it.
+  const [loaded, setLoaded] = useState(!editing);
+  const [saving, setSaving] = useState(false);
   const router = useRouter();
   const searchParams = useSearchParams();
   const qs = searchParams.get('embedded') === 'true' ? '?embedded=true' : '';
@@ -154,15 +158,17 @@ export default function AccessLevelWizard({ type: newType, levelId }: { type?: L
 
   useEffect(() => {
     if (levelId === undefined) return;
-    const level = loadLevels().find((l) => l.id === levelId);
-    if (!level) {
-      setMissing(true);
-      return;
-    }
-    setType(level.type);
-    setName(level.name);
-    setDescription(level.description);
-    setAccess(level.access);
+    loadLevels()
+      .then((levels) => {
+        const level = levels.find((l) => l.id === levelId);
+        if (!level) return setMissing(true);
+        setType(level.type);
+        setName(level.name);
+        setDescription(level.description);
+        setAccess(level.access);
+        setLoaded(true);
+      })
+      .catch((err) => setLoadError(getErrorMessage(err, 'Failed to load the access level')));
   }, [levelId]);
 
   useEffect(() => {
@@ -205,15 +211,24 @@ export default function AccessLevelWizard({ type: newType, levelId }: { type?: L
   const back = () =>
     router.push(editing ? `/settings/access-level?level=${levelId}${qs ? '&embedded=true' : ''}` : `/settings/access-level${qs}`);
 
-  const save = () => {
+  const save = async () => {
     const saved: Record<string, Access> = {};
     Object.entries(access).forEach(([key, value]) => {
       if (value !== DEFAULT_ACCESS) saved[key] = value;
     });
     const values = { name: name.trim(), description: description.trim(), access: saved };
     let id = levelId;
-    if (id === undefined) id = addLevel({ type, ...values }).id;
-    else updateLevel(id, values);
+    setSaving(true);
+    setLoadError('');
+    try {
+      if (id === undefined) id = await addLevel({ type, ...values });
+      else await updateLevel(id, values);
+    } catch (err) {
+      setLoadError(getErrorMessage(err, 'Could not save the access level'));
+      setSaving(false);
+      return;
+    }
+    showToast(`Access level "${values.name}" ${editing ? 'updated' : 'created'}`, 'success');
     // Open the level's own page.
     router.push(`/settings/access-level?level=${id}${qs ? '&embedded=true' : ''}`);
   };
@@ -425,7 +440,7 @@ export default function AccessLevelWizard({ type: newType, levelId }: { type?: L
         {editing ? (
           <button
             type="button"
-            disabled={!name.trim()}
+            disabled={!name.trim() || !loaded || saving}
             onClick={save}
             className="rounded-full bg-indigo-600 px-5 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
           >
@@ -449,7 +464,7 @@ export default function AccessLevelWizard({ type: newType, levelId }: { type?: L
             >
               Previous Step
             </button>
-            <button type="button" onClick={save} className="rounded-full bg-indigo-600 px-5 py-2 text-sm font-semibold text-white hover:bg-indigo-700">
+            <button type="button" onClick={save} disabled={saving} className="rounded-full bg-indigo-600 px-5 py-2 text-sm font-semibold text-white hover:bg-indigo-700">
               Save &amp; Finish
             </button>
           </>

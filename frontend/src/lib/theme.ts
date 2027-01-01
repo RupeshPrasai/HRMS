@@ -85,6 +85,9 @@ export const FIELD_STYLES: Record<string, { label: string; note: string }> = {
   underline: { label: 'Underline', note: 'Bottom line only' },
 };
 
+export const FONT_KEY = 'hrms-font-style';
+export const DEFAULT_FONT = 'default';
+
 const SHADES = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900] as const;
 // Positive = mix with white, negative = mix with black, 0 = the base colour.
 const MIX: Record<number, number> = {
@@ -170,6 +173,17 @@ export function applyField(key: string) {
   localStorage.setItem(FIELD_KEY, key);
 }
 
+export function getStoredFont(): string {
+  if (typeof window === 'undefined') return DEFAULT_FONT;
+  return localStorage.getItem(FONT_KEY) || DEFAULT_FONT;
+}
+
+/** The CSS for each font is built in fonts.ts. */
+export function applyFont(key: string) {
+  document.documentElement.setAttribute('data-font', key);
+  localStorage.setItem(FONT_KEY, key);
+}
+
 /**
  * Inline script run before first paint so the saved colours never flash.
  * It also re-applies them when they change in another frame or tab
@@ -182,6 +196,7 @@ export function themeBootScript(): string {
 function a(){try{var r=document.documentElement,v=Object.assign({},t[localStorage.getItem(${JSON.stringify(THEME_KEY)})],h[localStorage.getItem(${JSON.stringify(HEADER_KEY)})]);
 for(var p in v)r.style.setProperty(p,v[p]);var m=localStorage.getItem(${JSON.stringify(MODE_KEY)})||'';r.classList.toggle('dark',/dark$/.test(m));r.toggleAttribute('data-colour',/^colour/.test(m));r.toggleAttribute('data-color-topbar',localStorage.getItem(${JSON.stringify(TOPBAR_KEY)})==='on');
 r.setAttribute('data-field-style',localStorage.getItem(${JSON.stringify(FIELD_KEY)})||${JSON.stringify(DEFAULT_FIELD)});
+r.setAttribute('data-font',localStorage.getItem(${JSON.stringify(FONT_KEY)})||${JSON.stringify(DEFAULT_FONT)});
 ${JSON.stringify((Object.keys(CATEGORIES) as Category[]).map((c) => [styleAttr(c), storageKey(c)]))}.forEach(function(x){r.setAttribute(x[0],localStorage.getItem(x[1])||'default');});}catch(e){}}
 a();window.addEventListener('storage',a);})();`;
 }

@@ -11,9 +11,7 @@ interface Props {
   jobTitle?: string;
   current: AccessLevelRecord;
   levels: AccessLevelRecord[];
-  noAccessCount: number;
-  /** null means no access level at all. */
-  onUpdateAccess: (levelId: string | null) => void;
+  onUpdateAccess: (levelId: string) => void;
   notify: (message: string, type: 'success' | 'error') => void;
 }
 
@@ -46,7 +44,7 @@ function Dialog({ title, onClose, children }: { title: string; onClose: () => vo
   );
 }
 
-export default function MemberActions({ employeeId, name, jobTitle, current, levels, noAccessCount, onUpdateAccess, notify }: Props) {
+export default function MemberActions({ employeeId, name, jobTitle, current, levels, onUpdateAccess, notify }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [dialog, setDialog] = useState<'level' | 'password' | null>(null);
   const [userId, setUserId] = useState('');
@@ -141,7 +139,6 @@ export default function MemberActions({ employeeId, name, jobTitle, current, lev
           jobTitle={jobTitle}
           current={current}
           levels={levels}
-          noAccessCount={noAccessCount}
           onClose={() => setDialog(null)}
           onUpdate={(levelId) => {
             setDialog(null);

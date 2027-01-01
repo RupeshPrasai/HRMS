@@ -55,3 +55,27 @@ export function subtreeOf<T extends { id: string; parent_company_id?: string | n
   visit(rootId);
   return result;
 }
+
+/** Companies in tree order, each with its level below the top. */
+export function buildRows<T extends { id: string; parent_company_id?: string | null }>(companies: T[]): { company: T; depth: number }[] {
+  const ids = new Set(companies.map((c) => c.id));
+  const childrenOf = new Map<string, T[]>();
+  const roots: T[] = [];
+
+  for (const company of companies) {
+    const parentId = company.parent_company_id;
+    if (parentId && ids.has(parentId)) {
+      childrenOf.set(parentId, [...(childrenOf.get(parentId) || []), company]);
+    } else {
+      roots.push(company);
+    }
+  }
+
+  const rows: { company: T; depth: number }[] = [];
+  const visit = (company: T, depth: number) => {
+    rows.push({ company, depth });
+    (childrenOf.get(company.id) || []).forEach((child) => visit(child, depth + 1));
+  };
+  roots.forEach((root) => visit(root, 0));
+  return rows;
+}

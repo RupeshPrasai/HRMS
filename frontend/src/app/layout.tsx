@@ -3,6 +3,7 @@ import './globals.css';
 import { Providers } from './providers';
 import { themeBootScript } from '@/lib/theme';
 import { fieldStylesCss } from '@/lib/fieldStyles';
+import { fontStylesCss } from '@/lib/fonts';
 
 export const metadata: Metadata = {
   title: 'HRMS - Human Resource Management System',
@@ -19,6 +20,7 @@ export default function RootLayout({
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeBootScript() }} />
         <style dangerouslySetInnerHTML={{ __html: fieldStylesCss() }} />
+        <style dangerouslySetInnerHTML={{ __html: fontStylesCss() }} />
       </head>
       <body>
         <Providers>{children}</Providers>

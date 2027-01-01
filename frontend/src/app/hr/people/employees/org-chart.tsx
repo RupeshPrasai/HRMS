@@ -11,7 +11,7 @@ export interface OrgPerson {
 }
 
 // Reporting tree. Anyone whose manager is not in the list starts a tree of their own.
-export default function OrgChart({ people, focusId, onOpen }: { people: OrgPerson[]; focusId?: string; onOpen: (id: string) => void }) {
+export default function OrgChart({ people, focusId, onOpen }: { people: OrgPerson[]; focusId?: string; onOpen?: (id: string) => void }) {
   const [closed, setClosed] = useState<Set<string>>(new Set());
   useEffect(() => {
     if (focusId) document.getElementById(`org-${focusId}`)?.scrollIntoView({ block: 'center' });
@@ -55,7 +55,7 @@ export default function OrgChart({ people, focusId, onOpen }: { people: OrgPerso
         <div
           id={`org-${p.id}`}
           onDoubleClick={(event) => {
-            if (!(event.target as HTMLElement).closest('button')) onOpen(p.id);
+            if (!(event.target as HTMLElement).closest('button')) onOpen?.(p.id);
           }}
           className={`inline-flex items-center gap-3 my-1 px-4 py-2.5 rounded-xl border bg-white min-w-[260px] ${p.id === focusId ? 'border-indigo-600 ring-2 ring-indigo-600' : 'border-gray-200'}`}
         >

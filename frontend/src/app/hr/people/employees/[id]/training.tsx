@@ -1,10 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import ActionButtons from '@/components/ActionButtons';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import DatePicker from '@/components/DatePicker';
 import { getErrorMessage } from '@/lib/api';
+import { Tracked, loadTracked } from '@/lib/training';
 
 type Entry = Record<string, string>;
 
@@ -73,6 +74,9 @@ export default function Training({ entries, canEdit, onSave }: Props) {
   const [removing, setRemoving] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  // Which details Training Settings says to track.
+  const [tracked, setTracked] = useState<Tracked>();
+  useEffect(() => setTracked(loadTracked()), []);
 
   const dummy = !entries.length;
   const all = dummy ? DUMMY_COMPLETED : entries;
@@ -182,7 +186,7 @@ export default function Training({ entries, canEdit, onSave }: Props) {
           </div>
         ))}
         <p className="px-3 pt-4 text-sm text-gray-800">
-          {shown.length} {shown.length === 1 ? 'Training' : 'Trainings'} Completed · Cost: NPR {cost.toLocaleString('en-US')}
+          {shown.length} {shown.length === 1 ? 'Training' : 'Trainings'} Completed{tracked?.cost && ` · Cost: NPR ${cost.toLocaleString('en-US')}`}
         </p>
         {!editing && error && <p className="px-3 pt-2 text-sm text-red-700">{error}</p>}
         {dummy && <Watermark />}
@@ -199,10 +203,10 @@ export default function Training({ entries, canEdit, onSave }: Props) {
                 <DatePicker value={editing.entry.date || ''} onChange={(v) => set('date', v)} className={input} />
               </div>
               {field('category', 'Category')}
-              {field('cost', 'Cost (NPR)', 'number')}
-              {field('credits', 'Credits', 'number')}
-              {field('hours', 'Hours', 'number')}
-              {field('instructor', 'Instructor')}
+              {tracked?.cost && field('cost', 'Cost (NPR)', 'number')}
+              {tracked?.credits && field('credits', 'Credits', 'number')}
+              {tracked?.hours && field('hours', 'Hours', 'number')}
+              {tracked?.instructor && field('instructor', 'Instructor')}
               <label className="block sm:col-span-2">
                 <span className="block text-sm text-gray-900 mb-1">Notes</span>
                 <textarea rows={3} value={editing.entry.notes || ''} onChange={(e) => set('notes', e.target.value)} className={input} />

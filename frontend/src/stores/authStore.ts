@@ -9,6 +9,7 @@ export interface User {
   first_name?: string;
   last_name?: string;
   employee_id?: string | null;
+  must_change_password?: boolean;
   roles: string[];
   permissions: string[];
 }

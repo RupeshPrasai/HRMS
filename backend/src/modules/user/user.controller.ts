@@ -22,6 +22,22 @@ export class UserController {
     return this.users.create(actor, dto);
   }
 
+  @Get('users/:id')
+  findOne(@CurrentUser() actor: AuthUser, @Param('id') id: string) {
+    return this.users.findOne(actor, id);
+  }
+
+  // PUT, so that these need USER:UPDATE.
+  @Put('users/:id/temporary-password')
+  resetPassword(@CurrentUser() actor: AuthUser, @Param('id') id: string) {
+    return this.users.resetPassword(actor, id);
+  }
+
+  @Put('users/:id/sign-out')
+  signOut(@CurrentUser() actor: AuthUser, @Param('id') id: string) {
+    return this.users.signOut(actor, id);
+  }
+
   @Patch('users/:id')
   update(@CurrentUser() actor: AuthUser, @Param('id') id: string, @Body() dto: UpdateUserDto) {
     return this.users.update(actor, id, dto);

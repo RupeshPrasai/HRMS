@@ -6,6 +6,7 @@ const span = (count: string, unit: string) => `${count} ${Number(count) === 1 ? 
 
 const carryoverDay = (a: Accrual) => {
   if (a.carryoverDate === 'january') return 'January 1st';
+  if (a.carryoverDate === 'shrawan') return '1st of Shrawan';
   if (a.carryoverDate === 'hire') return 'their hire date anniversary';
   if (a.carryoverDay === 'last') return `the last day of ${a.carryoverMonth}`;
   return `${a.carryoverMonth} ${MONTH_DAYS[a.carryoverDay]}`;
@@ -48,6 +49,8 @@ export default function PolicySummary({ accrual: a }: { accrual: Accrual }) {
     a.received === 'start' && 'Time is received at the start of each accrual period.',
     a.milestones.length > 0 && a.transition === 'periodEnd' && 'Employees move to a new milestone at the end of the accrual period.',
     a.resetNegative && `Negative balances are reset to 0 ${a.unit} on ${carryoverDay(a)}.`,
+    a.encashOnExit && 'The unused balance is paid out when they leave the company.',
+    a.documentAfter && `A document is required for leave longer than ${a.documentAfter} days in a row.`,
   ].filter(Boolean);
 
   return (

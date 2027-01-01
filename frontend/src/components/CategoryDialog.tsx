@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, ReactNode, useState } from 'react';
+import { FormEvent, ReactNode, useEffect, useState } from 'react';
 import CategoryGlyph from '@/components/CategoryGlyph';
 import { loadLevels } from '@/lib/accessLevels';
 import { CategoryIcon, CategorySettings } from '@/lib/timeOff';
@@ -138,7 +138,10 @@ export default function CategoryDialog({ onClose, onSave }: { onClose: () => voi
   const [paid, setPaid] = useState(true);
   const [unit, setUnit] = useState<CategorySettings['unit']>('hours');
   const [error, setError] = useState('');
-  const [levels] = useState(loadLevels);
+  const [levels, setLevels] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => {
+    loadLevels().then(setLevels).catch(() => setLevels([]));
+  }, []);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();

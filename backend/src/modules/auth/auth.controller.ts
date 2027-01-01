@@ -1,11 +1,11 @@
 import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { AnyUser, CurrentUser, Public } from '@/common/auth/decorators';
+import { AllowPendingPassword, AnyUser, CurrentUser, Public } from '@/common/auth/decorators';
 import type { AuthUser } from '@/common/auth/auth-user';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
-import { ForgotPasswordDto, RefreshDto, ResetPasswordDto, VerifySessionDto } from './dto/session.dto';
+import { ChangePasswordDto, ForgotPasswordDto, RefreshDto, ResetPasswordDto, VerifySessionDto } from './dto/session.dto';
 
 @ApiTags('Authentication')
 @Controller('auth')
@@ -55,6 +55,7 @@ export class AuthController {
 
   @ApiBearerAuth()
   @AnyUser()
+  @AllowPendingPassword()
   @Post('logout')
   @HttpCode(200)
   logout(@CurrentUser() user: AuthUser) {
@@ -63,6 +64,16 @@ export class AuthController {
 
   @ApiBearerAuth()
   @AnyUser()
+  @AllowPendingPassword()
+  @Post('change-password')
+  @HttpCode(200)
+  changePassword(@CurrentUser() user: AuthUser, @Body() dto: ChangePasswordDto) {
+    return this.authService.changePassword(user, dto.currentPassword, dto.newPassword);
+  }
+
+  @ApiBearerAuth()
+  @AnyUser()
+  @AllowPendingPassword()
   @Get('me')
   me(@CurrentUser() user: AuthUser) {
     return this.authService.me(user);

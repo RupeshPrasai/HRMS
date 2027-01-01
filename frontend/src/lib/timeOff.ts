@@ -3,7 +3,19 @@
 export type CategoryIcon = 'palm' | 'briefcase' | 'medical' | 'calendar';
 
 /** Whether time accrues into a balance, is unlimited, or is adjusted by hand. */
-export type PolicyType = 'accrual' | 'flexible' | 'manual';
+export type PolicyType = 'accrual' | 'flexible' | 'manual' | 'event';
+
+export const ELIGIBLE = { all: 'All employees', Female: 'Female employees', Male: 'Male employees' };
+
+/** Leave given as a fixed number of days each time something happens, such as a birth or a death in the family. */
+export interface EventRules {
+  /** Numbers are as typed. */
+  days: string;
+  paidDays: string;
+  eligible: keyof typeof ELIGIBLE;
+}
+
+export const eventText = (e: EventRules) => `${e.days} days each time, ${e.paidDays} of them paid. For ${ELIGIBLE[e.eligible].toLowerCase()}.`;
 
 export const FREQUENCIES = {
   daily: 'Daily',
@@ -16,6 +28,7 @@ export const FREQUENCIES = {
   yearly: 'Yearly',
   anniversary: 'On anniversary',
   hourWorked: 'Per hour worked',
+  daysWorked: 'Per days worked',
 };
 
 export const PERIODS = { days: 'Days', weeks: 'Weeks', months: 'Months', years: 'Years' };
@@ -29,7 +42,7 @@ export const MONTH_DAYS: Record<string, string> = {
   last: 'Last day',
 };
 
-export const CARRYOVER_DATES = { january: '1st of January', hire: 'Employee hire date', other: 'Other...' };
+export const CARRYOVER_DATES = { january: '1st of January', shrawan: '1st of Shrawan (Nepali fiscal year)', hire: 'Employee hire date', other: 'Other...' };
 
 export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -75,6 +88,12 @@ export interface Accrual extends BalanceRules {
   firstAccrual: keyof typeof FIRST_ACCRUAL;
   received: keyof typeof RECEIVED;
   transition: keyof typeof TRANSITION;
+  /** Days worked that earn the amount, when the frequency is Per days worked. */
+  workedDays: string;
+  /** A document is needed for leave longer than this many days in a row; '' for never. */
+  documentAfter: string;
+  /** Unused balance is paid out when the employee leaves. */
+  encashOnExit: boolean;
 }
 
 export const newBalanceRules = (): BalanceRules => ({ hasMaxBalance: false, maxBalance: '', hasCarryover: false, carryoverType: 'upto', carryover: '' });
@@ -101,6 +120,9 @@ export const newAccrual = (unit: Accrual['unit']): Accrual => ({
   firstAccrual: 'prorated',
   received: 'end',
   transition: 'eligible',
+  workedDays: '20',
+  documentAfter: '',
+  encashOnExit: false,
 });
 
 /** Daily and Per hour worked depend on days or hours worked, so they have no fixed count. */
@@ -119,6 +141,7 @@ export const TIMES_PER_YEAR: Partial<Record<Accrual['frequency'], number>> = {
 export const scheduleText = (a: Accrual) => {
   const frequency = (FREQUENCIES[a.frequency] ?? '').toLowerCase();
   if (a.frequency === 'weekly' || a.frequency === 'fortnightly') return a.weekDay ? `${frequency} on ${a.weekDay}` : frequency;
+  if (a.frequency === 'daysWorked') return `for every ${a.workedDays} days worked`;
   const day = (value: string) => (value === 'last' ? 'last day' : MONTH_DAYS[value]);
   if (a.frequency === 'twiceMonthly') return `${frequency} on the ${day(a.firstDay)} and ${day(a.secondDay)}`;
   if (a.frequency === 'monthly' && a.firstDay) return `${frequency} on the ${day(a.firstDay)}`;
@@ -130,6 +153,7 @@ export const logged = (policy: { history?: { at: string; action: string }[] }, a
 
 export interface TimeOffPolicy {
   accrual?: Accrual;
+  event?: EventRules;
   /** Missing on policies made before the kind was asked for. */
   type?: PolicyType;
   id: string;

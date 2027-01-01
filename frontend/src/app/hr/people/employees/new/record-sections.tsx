@@ -1,5 +1,6 @@
 'use client';
 
+import DefaultAvatar from '@/components/DefaultAvatar';
 import { useEffect, useState } from 'react';
 import ActionButtons from '@/components/ActionButtons';
 import DatePicker from '@/components/DatePicker';
@@ -654,9 +655,11 @@ function EntryTable({ table: base, records, onSave, canEdit, extra, person, choi
                 // eslint-disable-next-line @next/next/no-img-element
                 <img data-photo src={person.photo} alt="" className="w-14 h-14 rounded-xl object-cover" />
               ) : (
-                <span data-photo className="w-14 h-14 rounded-xl bg-indigo-100 text-indigo-700 text-xl font-bold flex items-center justify-center">
-                  {person.name.charAt(0).toUpperCase() || '👤'}
-                </span>
+                <DefaultAvatar className="w-14 h-14 rounded-xl">
+                  <span data-photo className="w-14 h-14 rounded-xl bg-indigo-100 text-indigo-700 text-xl font-bold flex items-center justify-center">
+                    {person.name.charAt(0).toUpperCase() || '👤'}
+                  </span>
+                </DefaultAvatar>
               )}
               <div className="min-w-0">
                 <p className="text-lg font-bold text-gray-900">{person.name || 'New employee'}</p>

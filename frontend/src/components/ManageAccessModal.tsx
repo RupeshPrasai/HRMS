@@ -8,14 +8,11 @@ interface Props {
   jobTitle?: string;
   current: AccessLevelRecord;
   levels: AccessLevelRecord[];
-  /** Employees who are in no access level. */
-  noAccessCount: number;
   onClose: () => void;
-  /** null means no access level at all. */
-  onUpdate: (levelId: string | null) => void;
+  onUpdate: (levelId: string) => void;
 }
 
-type Group = 'employee' | 'manager' | 'none';
+type Group = 'employee' | 'manager';
 
 const groupOf = (level: AccessLevelRecord): Group => (level.type === 'employee' ? 'employee' : 'manager');
 
@@ -28,7 +25,7 @@ function Radio({ checked, onSelect, label, indent }: { checked: boolean; onSelec
   );
 }
 
-export default function ManageAccessModal({ name, jobTitle, current, levels, noAccessCount, onClose, onUpdate }: Props) {
+export default function ManageAccessModal({ name, jobTitle, current, levels, onClose, onUpdate }: Props) {
   const [group, setGroup] = useState<Group>(groupOf(current));
   const [levelId, setLevelId] = useState(current.id);
 
@@ -37,8 +34,8 @@ export default function ManageAccessModal({ name, jobTitle, current, levels, noA
     setLevelId(next === groupOf(current) ? current.id : '');
   };
 
-  const changed = group === 'none' || (!!levelId && levelId !== current.id);
-  const newName = group === 'none' ? 'No Access' : changed ? levels.find((l) => l.id === levelId)?.name : undefined;
+  const changed = !!levelId && levelId !== current.id;
+  const newName = changed ? levels.find((l) => l.id === levelId)?.name : undefined;
 
   const groupSection = (key: 'employee' | 'manager', label: string) => {
     const list = levels.filter((l) => groupOf(l) === key);
@@ -94,7 +91,6 @@ export default function ManageAccessModal({ name, jobTitle, current, levels, noA
           <div className="pt-5">
             {groupSection('employee', 'Employee Access')}
             {groupSection('manager', 'Manager and Custom Access')}
-            <Radio checked={group === 'none'} onSelect={() => chooseGroup('none')} label={`No Access (${noAccessCount})`} />
           </div>
         </div>
 
@@ -105,7 +101,7 @@ export default function ManageAccessModal({ name, jobTitle, current, levels, noA
           <button
             type="button"
             disabled={!changed}
-            onClick={() => onUpdate(group === 'none' ? null : levelId)}
+            onClick={() => onUpdate(levelId)}
             className="rounded-full bg-indigo-600 px-5 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:bg-gray-200 disabled:text-gray-500"
           >
             Update Access

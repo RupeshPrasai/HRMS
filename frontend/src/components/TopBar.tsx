@@ -1,10 +1,11 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuthStore } from '@/stores/authStore';
 import { applyMode, flipMode, useColorMode } from '@/lib/colorMode';
 import { apiClient } from '@/lib/api';
-import { SELECTED_COMPANY_KEY, ALL_COMPANIES, ORG_PREFIX, orgScopeId, setSelectedCompanyId } from '@/lib/companyScope';
+import { SELECTED_COMPANY_KEY, ALL_COMPANIES, ORG_PREFIX, orgScopeId, setSelectedCompanyId, buildRows } from '@/lib/companyScope';
 
 const ICON_PATHS: Record<string, string> = {
   home: 'M3 10.5L12 3l9 7.5V21h-6v-6H9v6H3z',
@@ -38,35 +39,6 @@ interface OrgItem {
   id: string;
   name: string;
   companies?: CompanyItem[];
-}
-
-interface CompanyRow {
-  company: CompanyItem;
-  depth: number;
-}
-
-
-function buildRows(companies: CompanyItem[]): CompanyRow[] {
-  const ids = new Set(companies.map((c) => c.id));
-  const childrenOf = new Map<string, CompanyItem[]>();
-  const roots: CompanyItem[] = [];
-
-  for (const company of companies) {
-    const parentId = company.parent_company_id;
-    if (parentId && ids.has(parentId)) {
-      childrenOf.set(parentId, [...(childrenOf.get(parentId) || []), company]);
-    } else {
-      roots.push(company);
-    }
-  }
-
-  const rows: CompanyRow[] = [];
-  const visit = (company: CompanyItem, depth: number) => {
-    rows.push({ company, depth });
-    (childrenOf.get(company.id) || []).forEach((child) => visit(child, depth + 1));
-  };
-  roots.forEach((root) => visit(root, 0));
-  return rows;
 }
 
 export function TopBar() {
@@ -229,6 +201,9 @@ export function TopBar() {
         <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#2f54e0] to-[#7c4dff] text-white text-[14px] font-bold flex items-center justify-center">
           {user?.email?.charAt(0).toUpperCase() || 'A'}
         </div>
+        <Link href="/account/password" className="app-topbar-text px-3 h-9 inline-flex items-center rounded-lg text-[13px] font-semibold whitespace-nowrap hover:bg-[#f1f3f9]">
+          Change password
+        </Link>
         <button
           onClick={signOut}
           className="app-topbar-text px-3 h-9 rounded-lg text-[13px] font-semibold whitespace-nowrap hover:bg-[#f1f3f9]"

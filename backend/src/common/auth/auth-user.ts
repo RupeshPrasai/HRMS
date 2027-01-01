@@ -6,6 +6,7 @@ export interface AuthUser {
   last_name: string | null;
   employee_id: string | null;
   sessionId: string;
+  must_change_password: boolean;
   roles: string[];
   /** "RESOURCE:ACTION" strings. */
   permissions: string[];
