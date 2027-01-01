@@ -7,7 +7,7 @@ import { apiClient, getErrorMessage } from '@/lib/api';
 import { ALL_COMPANIES, ORG_PREFIX, subtreeOf, useSelectedCompanyId } from '@/lib/companyScope';
 import { LoadingSpinner } from '@/components/LoadingSpinner';
 import { ToastContainer, takeFlashToast, useToast } from '@/components/Toast';
-import { useAuthStore } from '@/stores/authStore';
+import { canEditEmployees, useAuthStore } from '@/stores/authStore';
 import ActionButtons from '@/components/ActionButtons';
 import { useRouter } from 'next/navigation';
 import DraftsPanel, { Draft } from './drafts-panel';
@@ -159,8 +159,9 @@ export default function EmployeesPage() {
   const { settings: directory } = useDirectorySettings();
   const views = VIEWS.filter(([v]) => (v !== 'org' || directory?.canViewOrgChart) && (v !== 'directory' || directory?.canViewDirectory));
   const router = useRouter();
-  // Only the superuser (Admin role) may edit or delete. The server enforces the same rule.
-  const isSuperuser = useAuthStore((s) => !!s.user?.roles?.includes('Admin'));
+  // Admins and access levels with Edit on Employees. The server enforces the same rule.
+  const user = useAuthStore((s) => s.user);
+  const canAdd = !user?.menus || canEditEmployees(user);
   const myEmployeeId = useAuthStore((s) => s.user?.employee_id);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [orgs, setOrgs] = useState<Organization[]>([]);
@@ -330,10 +331,10 @@ export default function EmployeesPage() {
       onView={() => openView(e.id)}
       viewTitle={`View ${fullName(e)}`}
       viewLabel="View"
-      showEdit={isSuperuser}
-      onEdit={() => router.push(`/hr/people/employees/${e.id}/edit`)}
+      showEdit={canEditEmployees(user, e.id)}
+      onEdit={() => router.push(`/hr/people/employees/${e.id}?edit=1`)}
       onDelete={() => busy !== e.id && deleteEmployee(e)}
-      showDelete={isSuperuser && e.id !== myEmployeeId}
+      showDelete={canEditEmployees(user, e.id) && e.id !== myEmployeeId}
       editTitle={`Edit ${fullName(e)}`}
       editLabel="Edit"
       deleteLabel="Delete"
@@ -402,9 +403,11 @@ export default function EmployeesPage() {
           <button type="button" className={button} disabled={shown.length === 0} onClick={() => exportCsv(chosen.length ? chosen : shown)}>
             Export
           </button>
-          <Link href="/hr/people/employees/new" className="px-5 py-2.5 bg-indigo-600 text-white text-sm font-semibold rounded-lg border border-indigo-600 hover:bg-indigo-700">
-            Add employee
-          </Link>
+          {canAdd && (
+            <Link href="/hr/people/employees/new" className="px-5 py-2.5 bg-indigo-600 text-white text-sm font-semibold rounded-lg border border-indigo-600 hover:bg-indigo-700">
+              Add employee
+            </Link>
+          )}
         </div>
       </div>
 
@@ -475,7 +478,7 @@ export default function EmployeesPage() {
                     <a href={`mailto:${chosen.map((e) => encodeURIComponent(emailOf(e))).join(',')}`} className={button}>
                       Send message
                     </a>
-                    {isSuperuser && (
+                    {canEditEmployees(user) && (
                       <>
                     <button type="button" className={button} disabled={busy === 'bulk'} onClick={() => setManagerId('')}>
                       Change manager

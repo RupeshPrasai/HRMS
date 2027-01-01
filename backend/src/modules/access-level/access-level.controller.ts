@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Post, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { Access, CurrentUser } from '@/common/auth/decorators';
+import { Access, AnyUser, CurrentUser } from '@/common/auth/decorators';
+import { ADMIN_ROLE } from '@/common/auth/permissions';
 import type { AuthUser } from '@/common/auth/auth-user';
 import { CreateAccessLevelDto, ImportLevelsDto, MembersDto, UpdateAccessLevelDto } from './access-level.dto';
 import { AccessLevelService } from './access-level.service';
@@ -15,6 +16,14 @@ export class AccessLevelController {
   @Get()
   findAll() {
     return this.levels.findAll();
+  }
+
+  /** The signed-in person's field access on their own record; null for administrators. */
+  @AnyUser()
+  @Get('my-fields')
+  async myFields(@CurrentUser() user: AuthUser) {
+    if (user.roles.includes(ADMIN_ROLE) || !user.employee_id) return { access: null };
+    return { access: await this.levels.fieldAccessFor(user.employee_id) };
   }
 
   @Post()
@@ -33,8 +42,8 @@ export class AccessLevelController {
   }
 
   @Put(':id/members')
-  setMembers(@Param('id') id: string, @Body() dto: MembersDto) {
-    return this.levels.setMembers(id, dto.employee_ids);
+  setMembers(@CurrentUser() actor: AuthUser, @Param('id') id: string, @Body() dto: MembersDto) {
+    return this.levels.setMembers(actor, id, dto.employee_ids);
   }
 
   @Delete(':id')

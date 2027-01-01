@@ -6,16 +6,20 @@ import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { ActionIcon } from '@/components/ActionButtons';
 import { PageLoader } from '@/components/PageLoader';
+import { ToastContainer, takeFlashToast, useToast } from '@/components/Toast';
 import { apiClient, getErrorMessage } from '@/lib/api';
-import { useAuthStore } from '@/stores/authStore';
-import { useStepIcons } from '@/lib/stepIcons';
-import { CatalogCategory, CatalogField, COLUMN_FOR, sectionRows } from '../new/form-fields';
+import { canEditEmployees, useAuthStore } from '@/stores/authStore';
+import { useOwnFieldAccess } from '@/lib/fieldAccess';
+import { sameTitle, useStepIcons } from '@/lib/stepIcons';
+import { CatalogCategory, CatalogField, COLUMN_FOR, isMandatory, sectionRows } from '../new/form-fields';
+import { ACCESS_GROUPS, optionLabel, toThumbnail } from '../new/form-shared';
+import { Draft, EditField, changesFrom, savedValue, useCompanyChoices } from './edit-fields';
 import { FieldIcon, hasFieldIcon } from '../new/field-icons';
 import RecordSection, { Entry, OLD_FIELDS, OLD_KEYS, PERSONAL_KEYS, RecordKey, SECTION_KEYS, VIEW_KEYS, currentIndex, currentPayFields, readRecords } from '../new/record-sections';
 import TabMenu from './tab-menu';
 import Documents from './documents';
-import Training, { readTrainings, trainingDetails } from './training';
-import EmergencyContacts, { contactDetails, readContacts } from './emergency-contacts';
+import Training, { FORM_FIELDS as TRAINING_FIELDS, readTrainings, trainingDetails } from './training';
+import EmergencyContacts, { FORM_FIELDS as CONTACT_FIELDS, contactDetails, readContacts } from './emergency-contacts';
 
 type Row = Record<string, any>;
 
@@ -183,15 +187,30 @@ function Card({ title, children }: { title?: string; children: React.ReactNode }
   );
 }
 
+// The tab for access fields, which are not part of the catalog. Shown only while editing.
+const ACCESS_TAB = 'System Access';
+// Columns that must always hold a value.
+const NEVER_BLANK = ['first_name', 'last_name', 'hire_date', 'job_title', 'company_id', 'employment_status'];
+
 const grid = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4';
 
 export default function ViewEmployeePage() {
   const { id } = useParams<{ id: string }>();
   const isSuperuser = useAuthStore((s) => !!s.user?.roles?.includes('Admin'));
+  const canEdit = useAuthStore((s) => canEditEmployees(s.user, id));
+  const own = useOwnFieldAccess(id);
   const [employee, setEmployee] = useState<Row | null>(null);
   const [everyone, setEveryone] = useState<Row[]>([]);
   const [error, setError] = useState('');
   const [tab, setTab] = useState('Personal');
+  const menus = useAuthStore((s) => s.user?.menus);
+  const { toasts, addToast, removeToast } = useToast();
+  // Saving your own record returns here; show its confirmation.
+  useEffect(() => {
+    const message = takeFlashToast();
+    if (message) addToast(message, 'success');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const iconFor = useStepIcons();
   // A slim bar with the name and tabs takes over once the header has scrolled under the top bar.
   const [header, setHeader] = useState<HTMLElement | null>(null);
@@ -248,7 +267,32 @@ export default function ViewEmployeePage() {
       .catch(() => setEveryone([]));
   }, []);
 
-  const back = (
+  // No way back to a list their access level does not include.
+  // Edit mode: the same page, with its boxes turned into inputs.
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<Draft>({});
+  const [photo, setPhoto] = useState('');
+  const [schooling, setSchooling] = useState<Entry[] | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const mayEdit = canEdit || (own.self && own.hasEdit);
+  const companyChoices = useCompanyChoices(draft.company_id ?? employee?.company_id, editing);
+  const openEditor = (on: boolean) => {
+    setDraft({});
+    setPhoto('');
+    setSchooling(null);
+    setSaveError('');
+    setEditing(on);
+  };
+  useEffect(() => openEditor(false), [id]);
+  // The Edit button of the list comes here with ?edit=1.
+  useEffect(() => {
+    if (employee?.id !== id || !mayEdit || new URLSearchParams(window.location.search).get('edit') !== '1') return;
+    openEditor(true);
+    window.history.replaceState(null, '', window.location.pathname);
+  }, [employee?.id, id, mayEdit]);
+
+  const back = menus && !menus['/hr/people/employees'] ? null : (
     <Link href="/hr/people/employees" className="inline-block px-5 py-2 rounded-full bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700">
       ← Back to People
     </Link>
@@ -385,7 +429,7 @@ export default function ViewEmployeePage() {
         }),
     }))
     .filter((c) => c.sections.length);
-  const tabs = [...categories.map((c) => c.name), 'Documents'];
+  const tabs = [...categories.map((c) => c.name), 'Documents', ...(editing && canEdit ? [ACCESS_TAB] : [])];
   const current = tabs.includes(tab) ? tab : tabs[0];
   const step = 'px-2 hover:underline';
 
@@ -399,6 +443,127 @@ export default function ViewEmployeePage() {
       localTime = '';
     }
   }
+  const editable = (key: string) => editing && key !== 'employee_id' && (own.self ? !own.locked(key) : canEdit);
+  // A list with "Add" buttons follows the access level as a whole: Edit on all of its fields.
+  const mayChangeList = (fields: Record<string, string>) => canEdit || (own.self && Object.values(fields).every((key) => !own.locked(key)));
+  const maySeeList = (fields: Record<string, string>) => !own.self || Object.values(fields).some((key) => !own.hidden(key));
+  const typed = (key: string) => draft[key] ?? savedValue(e, details, key);
+  const type = (key: string, value: string) => {
+    setSaveError('');
+    setDraft((old) => ({
+      ...old,
+      [key]: value,
+      // These belong to the company, so another company clears them.
+      ...(key === 'company_id' ? { department_id: '', division_id: '', location: '' } : {}),
+    }));
+  };
+  const choicesFor = (f: CatalogField) => {
+    if (f.key === 'reports_to_id') return everyone.filter((x) => x.id !== e.id).map((x) => ({ value: x.id, label: `${x.first_name} ${x.last_name} (${x.employee_id})` }));
+    return companyChoices[f.key] || f.options.map((o) => ({ value: o, label: f.key === 'employment_status' ? optionLabel(o) : o }));
+  };
+  const field = (f: CatalogField) => {
+    const value = valueOf(f);
+    const unit = f.key === 'potential_bonus_annual_percentage' ? '%' : f.key === 'potential_bonus_annual_amount' ? 'NPR' : undefined;
+    if (editable(f.key)) {
+      return (
+        <EditField
+          key={f.id}
+          field={{ name: f.key, label: f.label, type: companyChoices[f.key] ? 'select' : f.field_type, required: f.required, options: choicesFor(f) }}
+          value={typed(f.key)}
+          onChange={(x) => type(f.key, x)}
+          note={unit}
+        />
+      );
+    }
+    const shown = (
+      <Field
+        key={f.id}
+        icon={f.key}
+        label={f.required ? `${f.label}*` : f.label}
+        value={value}
+        href={linkFor(f, value)}
+        wide={f.field_type === 'area'}
+        kind={f.field_type}
+        note={f.key === 'birth_date' && value && age !== undefined ? `Age: ${age}` : unit}
+      />
+    );
+    return editing ? <div key={f.id} className="opacity-60">{shown}</div> : shown;
+  };
+
+  /** The first changed field that cannot be saved as typed, with the tab it is on. */
+  const problem = (): { tab: string; message: string } | null => {
+    const fields = [
+      ...categories.flatMap((c) => c.sections.flatMap((s) => s.fields.map((f) => ({ tab: c.name, key: f.key, label: f.label, email: f.field_type === 'email', needed: isMandatory(f) || NEVER_BLANK.includes(f.key) })))),
+      ...ACCESS_GROUPS.flatMap((g) => g.fields.map((f) => ({ tab: ACCESS_TAB, key: f.name, label: f.label, email: f.type === 'email', needed: !!f.required }))),
+    ];
+    for (const f of fields) {
+      if (!(f.key in draft) || draft[f.key].trim() === savedValue(e, details, f.key)) continue;
+      const value = draft[f.key].trim();
+      if (!value && f.needed) return { tab: f.tab, message: `${f.label} is required` };
+      if (value && f.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return { tab: f.tab, message: `${f.label} is not a valid email` };
+    }
+    return null;
+  };
+
+  const save = async () => {
+    const bad = problem();
+    if (bad) {
+      setTab(bad.tab);
+      setSaveError(bad.message);
+      window.scrollTo({ top: 0 });
+      return;
+    }
+    const { changes, details: changedDetails } = changesFrom(e, details, draft);
+    let nextDetails = changedDetails;
+    if (schooling) {
+      nextDetails = { ...(nextDetails || details), education: schooling.filter((row) => Object.values(row).some((x) => String(x).trim())) };
+      // The list replaces the old plain fields.
+      Object.values(OLD_FIELDS.education).forEach((key) => delete nextDetails![key]);
+    }
+    // The main email follows the work email, then the home email.
+    if (canEdit && ('office_email' in changes || 'personal_email' in changes)) {
+      const office = 'office_email' in changes ? changes.office_email : e.office_email;
+      const personal = 'personal_email' in changes ? changes.personal_email : e.personal_email;
+      if (office || personal) changes.email = office || personal;
+    }
+    if (photo) changes.profile_photo_url = photo;
+    if (nextDetails) changes.details = nextDetails;
+    if (!Object.keys(changes).length) return openEditor(false);
+    setSaving(true);
+    setSaveError('');
+    try {
+      await apiClient.updateEmployee(e.id, changes);
+      setEmployee((await apiClient.getEmployee(e.id)).data);
+      openEditor(false);
+      addToast('Employee updated successfully', 'success');
+      apiClient
+        .getEmployees()
+        .then((r) => setEveryone([...r.data].sort((a: Row, b: Row) => fullName(a).localeCompare(fullName(b)))))
+        .catch(() => {});
+    } catch (err) {
+      setSaveError(getErrorMessage(err, 'Failed to save the changes'));
+      window.scrollTo({ top: 0 });
+    } finally {
+      setSaving(false);
+    }
+  };
+  const actions = editing ? (
+    <div className="flex items-center gap-2 shrink-0">
+      <button type="button" disabled={saving} onClick={() => openEditor(false)} className="px-5 py-2 rounded-full border border-white/60 text-white text-sm font-semibold hover:bg-white/10 disabled:opacity-60">
+        Cancel
+      </button>
+      <button type="button" disabled={saving} onClick={save} className="px-5 py-2 rounded-full bg-white text-indigo-800 text-sm font-semibold disabled:opacity-60">
+        {saving ? 'Saving...' : 'Save Changes'}
+      </button>
+    </div>
+  ) : mayEdit ? (
+    <button type="button" onClick={() => openEditor(true)} className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-white text-indigo-800 text-sm font-semibold shrink-0">
+      <ActionIcon kind="edit" />
+      Edit
+    </button>
+  ) : null;
+  const picture = photo || e.profile_photo_url;
+
   const socials = (
     [
       ['LinkedIn', details.linkedin_url, 'linkedin.com'],
@@ -412,6 +577,7 @@ export default function ViewEmployeePage() {
 
   return (
     <div className="px-4 py-3">
+      <ToastContainer toasts={toasts} onClose={removeToast} />
       <div className="mb-3 flex justify-end">{back}</div>
 
       {/* Takes no height of its own, so showing the bar does not move the page. 72px is the top bar. */}
@@ -440,13 +606,15 @@ export default function ViewEmployeePage() {
                 tabClass={(active) => `px-4 py-2 rounded-xl text-sm font-semibold ${active ? 'bg-white text-indigo-800' : 'text-white hover:bg-white/10'}`}
               />
             </div>
+            {editing && actions}
           </div>
         )}
       </div>
 
       <header ref={setHeader} className="header-banner rounded-2xl text-white">
         <div className="flex justify-end items-center px-4 pt-3 text-xs font-semibold min-h-[28px]">
-          {index >= 0 && (
+          {/* Moving to another person would drop what has been typed. */}
+          {index >= 0 && !editing && (
             <>
               <span className="mr-2">
                 {index + 1} of {everyone.length}
@@ -469,12 +637,7 @@ export default function ViewEmployeePage() {
             <h1 className="text-3xl font-bold">{fullName(e)}</h1>
             <p className="text-sm opacity-90">{e.job_title}</p>
           </div>
-          {isSuperuser && (
-            <Link href={`/hr/people/employees/${e.id}/edit`} className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-white text-indigo-800 text-sm font-semibold">
-              <ActionIcon kind="edit" />
-              Edit
-            </Link>
-          )}
+          {actions}
         </div>
         <div className="md:pl-64 px-5 mt-5">
           <TabMenu
@@ -490,15 +653,29 @@ export default function ViewEmployeePage() {
       <div className="flex flex-col md:flex-row gap-6">
         <aside className="md:w-60 md:pl-3 shrink-0 text-xs text-gray-700 space-y-6">
           <div className="md:-mt-28">
-            {e.profile_photo_url ? (
+            {picture ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img data-photo src={e.profile_photo_url} alt="" className="w-48 h-48 rounded-2xl object-cover shadow-md bg-white" />
+              <img data-photo src={picture} alt="" className="w-48 h-48 rounded-2xl object-cover shadow-md bg-white" />
             ) : (
               <DefaultAvatar className="w-48 h-48 rounded-2xl shadow-md">
                 <div data-photo className="w-48 h-48 rounded-2xl shadow-md bg-indigo-100 text-indigo-700 text-5xl font-bold flex items-center justify-center">
                   {`${e.first_name?.[0] || ''}${e.last_name?.[0] || ''}`.toUpperCase()}
                 </div>
               </DefaultAvatar>
+            )}
+            {editing && canEdit && (
+              <label className="mt-2 w-48 block text-center cursor-pointer px-4 py-2 rounded-full border border-indigo-400 bg-white text-indigo-700 text-sm font-semibold hover:bg-indigo-50">
+                Change photo
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg"
+                  className="sr-only"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) toThumbnail(file).then(setPhoto).catch((err) => setSaveError(err.message));
+                  }}
+                />
+              </label>
             )}
           </div>
           <div className="space-y-3.5 pt-2">
@@ -582,14 +759,18 @@ export default function ViewEmployeePage() {
             <span aria-hidden className="mr-2 empty:hidden">{iconFor(current)}</span>
             {current === 'Emergency' ? 'Emergency Contact' : current}
           </h2>
+          {saveError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{saveError}</p>}
+          {editing && own.self && (
+            <p className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-900">The highlighted boxes are the ones you can change. The others are view only.</p>
+          )}
           {catalogError && <p className="text-sm text-red-700">{catalogError}</p>}
           {!catalog && !catalogError && <PageLoader />}
 
-          {current === 'Training' && (
+          {current === 'Training' && maySeeList(TRAINING_FIELDS) && (
             <Training
               key={e.id}
               entries={readTrainings(details)}
-              canEdit={isSuperuser}
+              canEdit={mayChangeList(TRAINING_FIELDS)}
               onSave={async (list) => {
                 const next = trainingDetails(details, list);
                 await apiClient.updateEmployee(e.id, { details: next });
@@ -597,11 +778,11 @@ export default function ViewEmployeePage() {
               }}
             />
           )}
-          {current === 'Emergency' && (
+          {current === 'Emergency' && maySeeList(CONTACT_FIELDS) && (
             <EmergencyContacts
               key={e.id}
               contacts={readContacts(details)}
-              canEdit={isSuperuser}
+              canEdit={mayChangeList(CONTACT_FIELDS)}
               onSave={async (list) => {
                 const next = contactDetails(details, list);
                 await apiClient.updateEmployee(e.id, { details: next });
@@ -611,23 +792,15 @@ export default function ViewEmployeePage() {
           )}
 
           {categories
-            .find((c) => c.name === current && current !== 'Emergency' && current !== 'Training')
-            ?.sections.map((section) => {
-              const field = (f: CatalogField) => {
-                const value = valueOf(f);
-                return (
-                  <Field
-                    key={f.id}
-                    icon={f.key}
-                    label={f.required ? `${f.label}*` : f.label}
-                    value={value}
-                    href={linkFor(f, value)}
-                    wide={f.field_type === 'area'}
-                    kind={f.field_type}
-                    note={f.key === 'birth_date' && value && age !== undefined ? `Age: ${age}` : f.key === 'potential_bonus_annual_percentage' ? '%' : f.key === 'potential_bonus_annual_amount' ? 'NPR' : undefined}
-                  />
-                );
-              };
+            .find(
+              (c) =>
+                c.name === current &&
+                // These two have their own lists; their plain fields show only to a person allowed to change them.
+                ((current !== 'Emergency' && current !== 'Training') || (own.self && c.sections.some((s) => s.fields.some((f) => editable(f.key)))))
+            )
+            ?.sections.map((raw) => {
+              // A person's own record leaves out the fields their access level hides.
+              const section = { ...raw, fields: raw.fields.filter((f) => !own.hidden(f.key)) };
               const name = section.name.trim().toLowerCase();
               const history = VIEW_KEYS[name];
               if (history) {
@@ -637,7 +810,7 @@ export default function ViewEmployeePage() {
                     only={history}
                     records={records}
                     onSave={saveRecords}
-                    canEdit={isSuperuser}
+                    canEdit={canEdit}
                     person={person}
                     choices={choices}
                     links={links}
@@ -648,16 +821,16 @@ export default function ViewEmployeePage() {
               if (current === 'Job' && name === 'job') {
                 return (
                   <Card key={section.id}>
-                    <div className="space-y-4">
+                    <div className={editing ? 'flex flex-wrap gap-4' : 'space-y-4'}>
                       {section.fields
-                        .filter((f) => !IN_JOB_TABLES.includes(f.key))
+                        .filter((f) => !IN_JOB_TABLES.includes(f.key) || editable(f.key))
                         .map((f) => (
-                          <div key={f.id} className={`w-full ${f.field_type === 'area' ? 'sm:w-96' : 'sm:w-56'}`}>
+                          <div key={f.id} className={`w-full ${f.field_type === 'area' ? 'sm:w-96' : editing ? 'sm:w-72' : 'sm:w-56'}`}>
                             {field(f)}
                           </div>
                         ))}
                       {reports.length > 0 && (
-                        <div>
+                        <div className="w-full">
                           <p className="text-sm text-gray-900 mb-1">Direct Reports</p>
                           {reports.map((x) => (
                             <Link key={x.id} href={`/hr/people/employees/${x.id}`} className="block text-sm text-indigo-700 hover:underline">
@@ -672,21 +845,27 @@ export default function ViewEmployeePage() {
               }
               const only = SECTION_KEYS[name];
               if (only) {
+                // Lists outside the Personal tab (pay, bonus and the like) are never edited on one's own record.
+                const personal = PERSONAL_KEYS.includes(only);
+                if (personal && !maySeeList(OLD_FIELDS[only])) return null;
                 const others = section.fields.filter((f) => !OLD_KEYS.includes(f.key));
                 return (
                   <RecordSection
                     key={`${e.id}-${only}`}
                     only={only}
-                    records={readRecords(details)}
-                    onSave={saveRecords}
-                    canEdit={isSuperuser} person={person}
+                    records={readRecords(only === 'education' && schooling ? { education: schooling } : details)}
+                    // While editing, education is saved with the rest of the page.
+                    inForm={editing && only === 'education'}
+                    onSave={editing && only === 'education' ? (_key, list) => setSchooling(list) : saveRecords}
+                    canEdit={personal ? mayChangeList(OLD_FIELDS[only]) : canEdit}
+                    person={person}
                     extra={others.length > 0 && <div className={grid}>{others.map(field)}</div>}
                   />
                 );
               }
               const rows = basicRows(section.fields) || sectionRows(section.fields, (f) => f.key);
               return (
-                <Card key={section.id} title={section.name}>
+                <Card key={section.id} title={sameTitle(section.name, current) ? undefined : section.name}>
                   {rows ? (
                     <div className="space-y-4">
                       {rows.map((row) => (
@@ -715,8 +894,8 @@ export default function ViewEmployeePage() {
           {/* Cards the form has no subsection for. */}
           {current === 'Personal' &&
             catalog &&
-            PERSONAL_KEYS.filter((k) => !categories.find((c) => c.name === current)?.sections.some((s) => SECTION_KEYS[s.name.trim().toLowerCase()] === k)).map((k) => (
-              <RecordSection key={`${e.id}-${k}`} only={k} records={readRecords(details)} onSave={saveRecords} canEdit={isSuperuser} person={person} />
+            PERSONAL_KEYS.filter((k) => maySeeList(OLD_FIELDS[k]) && !categories.find((c) => c.name === current)?.sections.some((s) => SECTION_KEYS[s.name.trim().toLowerCase()] === k)).map((k) => (
+              <RecordSection key={`${e.id}-${k}`} only={k} records={readRecords(details)} onSave={saveRecords} canEdit={mayChangeList(OLD_FIELDS[k])} person={person} />
             ))}
 
           {current === 'Job' && e.employment_history?.length > 0 && (
@@ -745,13 +924,28 @@ export default function ViewEmployeePage() {
             </Card>
           )}
 
+          {current === ACCESS_TAB && (
+            <>
+              <p className="text-sm text-gray-600">Records the intended account and permissions. It does not create or change the login itself.</p>
+              {ACCESS_GROUPS.map((g, i) => (
+                <Card key={g.title || i} title={g.title}>
+                  <div className={g.fields[0].type === 'check' ? 'space-y-3' : grid}>
+                    {g.fields.map((f) => (
+                      <EditField key={f.name} field={f} value={typed(f.name)} onChange={(x) => type(f.name, x)} />
+                    ))}
+                  </div>
+                </Card>
+              ))}
+            </>
+          )}
+
           {current === 'Documents' && (
             <Documents
               key={e.id}
               employeeId={e.id}
               docs={e.documents || []}
               extraFolders={Array.isArray(details.document_folders) ? details.document_folders : []}
-              canEdit={isSuperuser}
+              canEdit={canEdit}
               onNewFolder={async (name) => {
                 const next = { ...details, document_folders: [...(Array.isArray(details.document_folders) ? details.document_folders : []), name] };
                 await apiClient.updateEmployee(e.id, { details: next });

@@ -2,6 +2,7 @@
 
 import { Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { NoAccess } from '@/components/MenuGate';
 import { useMenuIcons } from '@/lib/menuIcons';
 import { setupCategories } from '@/lib/setupMenu';
 import { useAuthStore } from '@/stores/authStore';
@@ -11,6 +12,7 @@ function Section() {
   const menuIcon = useMenuIcons();
   const categories = setupCategories(useAuthStore((state) => state.user));
   const category = categories.find((c) => c.id === section) ?? categories[0];
+  if (!category) return <NoAccess />;
 
   return (
     <div className="p-8 text-center flex items-center justify-center min-h-[50vh]">

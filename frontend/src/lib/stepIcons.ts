@@ -40,6 +40,9 @@ const OTHER = ['📌', '📋', '⭐', '🗂️', '🔖', '🧩'];
 
 const keyOf = (title: string) => title.trim().toLowerCase();
 
+/** True when a group is named after the section it is in, so its heading or icon would repeat. */
+export const sameTitle = (a = '', b = '') => keyOf(a) === keyOf(b);
+
 export const iconOptions = (title: string): string[] => OPTIONS[keyOf(title)] || OTHER;
 
 const stored = () => localStorage.getItem(STEP_ICON_KEY) || '{}';

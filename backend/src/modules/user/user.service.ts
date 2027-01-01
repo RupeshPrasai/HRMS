@@ -5,6 +5,7 @@ import { saveAudit, toJson } from '@/common/database/data-hooks';
 import { hashPassword, temporaryPassword } from '@/common/auth/password';
 import { ACTIONS, ADMIN_ROLE, RESOURCES } from '@/common/auth/permissions';
 import type { AuthUser } from '@/common/auth/auth-user';
+import { effectiveAccess, LevelScope } from '@/common/auth/menu-access';
 import { syncLevelRoles } from '@/common/auth/level-roles';
 import { mailConfigured, sendInvitation } from '@/common/mail';
 import { CreateUserDto, UpdateUserDto } from './dto/user.dto';
@@ -158,6 +159,7 @@ export class UserService {
       where: { name: { in: user.roles } },
       include: { permissions: true },
     });
+    const access = await effectiveAccess(this.prisma, { employee_id: user.employee_id, roles });
     const tokens = await this.prisma.refreshToken.findMany({
       where: { user_id: id },
       select: { session_id: true, created_at: true, expires_at: true, revoked_at: true },
@@ -189,8 +191,8 @@ export class UserService {
 
     return {
       ...user,
-      permissions: [...new Set(roles.flatMap((r) => r.permissions.map((p) => `${p.resource}:${p.action}`)))],
-      data_access: this.dataAccess(user.roles, !!user.employee_id),
+      permissions: access.permissions,
+      data_access: this.dataAccess(user.roles, !!user.employee_id, access.level_scope),
       sessions,
       activity: activity.map((a) => ({ ...a, performed_by: names.get(a.performed_by) ?? a.performed_by })),
     };
@@ -230,11 +232,11 @@ export class UserService {
   }
 
   /** Mirrors resolveScope in common/auth/access-scope.ts. */
-  private dataAccess(roles: string[], linked: boolean) {
+  private dataAccess(roles: string[], linked: boolean, level: LevelScope | null) {
     if (roles.includes(ADMIN_ROLE)) return 'Every company';
     if (!linked) return 'No company data (not linked to an employee record)';
-    if (roles.includes('HR') || roles.includes('Payroll')) return 'Every employee of their own company';
-    if (roles.includes('Manager')) return 'Themselves and everyone who reports to them';
+    if (level ? level === 'company' : roles.includes('HR') || roles.includes('Payroll')) return 'Every employee of their own company';
+    if (level ? level === 'reports' : roles.includes('Manager')) return 'Themselves and everyone who reports to them';
     return 'Their own record only';
   }
 

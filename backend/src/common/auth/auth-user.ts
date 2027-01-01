@@ -1,3 +1,5 @@
+import type { LevelScope, Menus } from './menu-access';
+
 export interface AuthUser {
   id: string;
   username: string;
@@ -10,4 +12,8 @@ export interface AuthUser {
   roles: string[];
   /** "RESOURCE:ACTION" strings. */
   permissions: string[];
+  /** Page address -> view | edit, when the access level controls the menus; null = it does not. */
+  menus: Menus | null;
+  /** Whose records a custom access level covers; null = the roles decide. */
+  level_scope: LevelScope | null;
 }

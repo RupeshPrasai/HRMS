@@ -1,5 +1,6 @@
 import type { PrismaClient } from '@prisma/client';
 import { ancestorIds } from '../company-scope';
+import type { LevelScope } from './menu-access';
 import { ADMIN_ROLE } from './permissions';
 
 export interface AccessScope {
@@ -13,11 +14,15 @@ export interface AccessScope {
 
 const NOTHING = '__none__';
 
+const roleScope = (roles: string[]): LevelScope =>
+  roles.includes('HR') || roles.includes('Payroll') ? 'company' : roles.includes('Manager') ? 'reports' : 'own';
+
 /** null = unrestricted (admin). A user with no employee link sees no company data. */
 export async function resolveScope(
   prisma: PrismaClient,
   roles: string[],
   employeeId: string | null,
+  levelScope: LevelScope | null = null,
 ): Promise<AccessScope | null> {
   if (roles.includes(ADMIN_ROLE)) return null;
 
@@ -37,10 +42,11 @@ export async function resolveScope(
     select: { id: true, parent_company_id: true },
   });
 
+  const reach = levelScope ?? roleScope(roles);
   let employeeIds: string[] | null = [employee.id];
-  if (roles.includes('HR') || roles.includes('Payroll')) {
+  if (reach === 'company') {
     employeeIds = null;
-  } else if (roles.includes('Manager')) {
+  } else if (reach === 'reports') {
     const staff = await prisma.employee.findMany({
       where: { company_id: employee.company_id },
       select: { id: true, reporting_to_id: true },

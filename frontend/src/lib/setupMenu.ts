@@ -1,4 +1,4 @@
-import { can, useAuthStore } from '@/stores/authStore';
+import { can, showsMenu, useAuthStore } from '@/stores/authStore';
 
 type AuthUser = NonNullable<ReturnType<typeof useAuthStore.getState>['user']>;
 
@@ -79,9 +79,9 @@ const ALL_SETUP_CATEGORIES = [
     icon: '📞',
     description: 'Configure employee directory and visibility.',
     color: 'bg-blue-50 border-blue-200',
+    flat: true,
     links: [
-      { label: 'Directory Settings', href: '/settings/directory/settings' },
-      { label: 'Visibility Rules', href: '/settings/directory/visibility' },
+      { label: 'Company Directory', href: '/settings/directory/settings' },
     ],
   },
   {
@@ -232,6 +232,17 @@ const ALL_SETUP_CATEGORIES = [
     ],
   },
   {
+    id: 'training',
+    title: 'Training',
+    icon: '🎓',
+    description: 'Manage training courses and categories.',
+    color: 'bg-blue-50 border-blue-200',
+    flat: true,
+    links: [
+      { label: 'Training', href: '/settings/training' },
+    ],
+  },
+  {
     id: 'time-attendance',
     title: 'Time & Attendance',
     icon: '⏱️',
@@ -255,12 +266,16 @@ const ALL_SETUP_CATEGORIES = [
       { label: 'Sign-in Page', href: '/settings/appearance/login' },
       { label: 'Button & Header Color', href: '/settings/appearance' },
       { label: 'Form Field Style', href: '/settings/appearance/text-box' },
+      { label: 'Font Style', href: '/settings/appearance/font' },
       { label: 'Edit & Delete Buttons', href: '/settings/appearance/actions' },
+      { label: 'Toast Messages', href: '/settings/appearance/toast' },
       { label: 'Employee Photo Style', href: '/settings/appearance/photo' },
       { label: 'Icons', href: '/settings/appearance/icons' },
     ],
   },
 ];
+
+export const AUDIT_LOG = '/settings/audit';
 
 interface SetupLink {
   label: string;
@@ -281,19 +296,38 @@ export interface SetupCategory {
 // Only these categories are shown for now. Add an id here to show another category again.
 const VISIBLE_CATEGORY_IDS = ['org-structure', 'access-level', 'company-directory', 'timeoff', 'holidays', 'training', 'time-attendance', 'appearance'];
 
+/** Every setup menu entry in use, whoever may see it. */
+export const SETUP_MENU: SetupCategory[] = [
+  ...ALL_SETUP_CATEGORIES.filter((c) => VISIBLE_CATEGORY_IDS.includes(c.id)),
+  {
+    id: 'administration',
+    title: 'Administration',
+    icon: '🛡️',
+    description: 'Users, roles and the audit log.',
+    color: 'bg-gray-50 border-gray-200',
+    links: [
+      { label: 'Users & Roles', href: '/settings/users' },
+      { label: 'Audit Log', href: AUDIT_LOG },
+    ],
+  },
+];
+
+/** The rule for people whose access level does not control the menus. */
+function shownByRole(user: AuthUser | null, category: string, href: string) {
+  if (category === 'time-attendance') return can(user, 'ATTENDANCE:READ');
+  if (category === 'holidays') return can(user, 'HOLIDAYS:READ');
+  return href !== '/settings/users' || can(user, 'USER:READ');
+}
+
 // Hiding links is convenience only; the API enforces access.
 export function setupCategories(user: AuthUser | null): SetupCategory[] {
-  const categories: SetupCategory[] = ALL_SETUP_CATEGORIES.filter(
-    (c) => VISIBLE_CATEGORY_IDS.includes(c.id) && (c.id !== 'time-attendance' || can(user, 'ATTENDANCE:READ')) && (c.id !== 'holidays' || can(user, 'HOLIDAYS:READ')),
-  );
-  const links = [
-    ...(can(user, 'USER:READ') ? [{ label: 'Users & Roles', href: '/settings/users' }] : []),
-    ...(user?.roles?.includes('Admin') ? [{ label: 'Audit Log', href: '/settings/audit' }] : []),
-  ];
-  if (links.length) {
-    categories.push({ id: 'administration', title: 'Administration', icon: '🛡️', description: 'Users, roles and the audit log.', color: 'bg-gray-50 border-gray-200', links });
-  }
-  return categories;
+  return SETUP_MENU.map((c) => ({
+    ...c,
+    links: c.links.filter((l) =>
+      // The audit log covers every company, so no access level can open it.
+      l.href === AUDIT_LOG ? !!user?.roles?.includes('Admin') : showsMenu(user, l.href, shownByRole(user, c.id, l.href)),
+    ),
+  })).filter((c) => c.links.length > 0);
 }
 
 /** The menu link a page belongs to: the longest link that is the page or a parent of it. */

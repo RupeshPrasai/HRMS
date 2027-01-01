@@ -7,28 +7,17 @@ import { useEffect, useMemo, useState } from 'react';
 import { apiClient, getErrorMessage } from '@/lib/api';
 import { ALL_COMPANIES, ORG_PREFIX, useSelectedCompanyId } from '@/lib/companyScope';
 import DatePicker from '@/components/DatePicker';
-import { useStepIcons } from '@/lib/stepIcons';
+import { sameTitle, useStepIcons } from '@/lib/stepIcons';
 import QuickAddForm from './new/quick-form';
 import { ToastContainer, setFlashToast, useToast } from '@/components/Toast';
 import { CatalogCategory, CatalogField, COLUMN_FOR, sectionRows, allFields, isMandatory } from './new/form-fields';
 import { FieldIcon, hasFieldIcon } from './new/field-icons';
+import { ACCESS_GROUPS, ACCESS_KEYS, Field, Group, MIRROR, Option, optionLabel, toThumbnail } from './new/form-shared';
+import { useOwnFieldAccess } from '@/lib/fieldAccess';
 import RecordSection, { Entry, OLD_KEYS, PERSONAL_KEYS, RECORD_KEYS, RecordKey, SECTION_KEYS, currentPayFields, readRecords } from './new/record-sections';
 
 type Values = Record<string, string>;
 type Row = Record<string, any>;
-type Option = { value: string; label: string };
-
-interface Field {
-  name: string;
-  label: string;
-  type: 'text' | 'email' | 'number' | 'date' | 'select' | 'area' | 'check' | 'file';
-  required?: boolean;
-  options?: Option[];
-}
-interface Group {
-  title?: string;
-  fields: Field[];
-}
 interface Step {
   title: string;
   hint: string;
@@ -61,52 +50,8 @@ const INITIAL: Values = {
   require_password_setup: 'yes',
 };
 
-const same = (list: string[]): Option[] => list.map((x) => ({ value: x, label: x }));
 const named = (rows: Row[]): Option[] => rows.map((r) => ({ value: r.id, label: r.name }));
 const person = (e: Row): Option => ({ value: e.id, label: `${e.first_name} ${e.last_name} (${e.employee_id})` });
-/** ACTIVE -> Active, ON_LEAVE -> On leave. */
-const optionLabel = (o: string) => (o === o.toUpperCase() ? o.charAt(0) + o.slice(1).toLowerCase().replace(/_/g, ' ') : o);
-
-// Current address is kept the same as the permanent address; the form does not ask for it twice.
-const MIRROR: [string, string][] = [
-  ['permanent_address', 'current_address'],
-  ['permanent_city', 'current_city'],
-  ['permanent_state', 'current_state'],
-  ['permanent_postal', 'current_postal'],
-  ['permanent_country', 'current_country'],
-];
-
-// Fixed sections: access is not part of the catalog.
-const ACCESS_GROUPS: Group[] = [
-  {
-    fields: [
-      { name: 'access', label: 'Self-Service Access', type: 'select', options: [{ value: 'allow', label: 'Allow access' }, { value: 'none', label: 'No access' }] },
-      { name: 'login_email', label: 'Login Email', type: 'email', required: true },
-      { name: 'username', label: 'Username', type: 'text' },
-      { name: 'system_role', label: 'System Role', type: 'select', required: true, options: same(['Employee', 'Manager', 'HR', 'Payroll', 'Admin']) },
-      { name: 'access_scope', label: 'Access Scope', type: 'select', options: same(['Self only', 'Team', 'Department', 'Company']) },
-    ],
-  },
-  {
-    title: 'Employee Self-Service Permissions',
-    fields: [
-      { name: 'perm_view_info', label: 'View personal information', type: 'check' },
-      { name: 'perm_leave', label: 'Apply for leave', type: 'check' },
-      { name: 'perm_payslips', label: 'View payslips', type: 'check' },
-      { name: 'perm_contact', label: 'Update contact information', type: 'check' },
-      { name: 'perm_attendance', label: 'View attendance', type: 'check' },
-    ],
-  },
-  {
-    title: 'Account Activation',
-    fields: [
-      { name: 'send_invitation', label: 'Send account invitation after employee creation', type: 'check' },
-      { name: 'require_password_setup', label: 'Require password setup on first login', type: 'check' },
-    ],
-  },
-];
-const ACCESS_KEYS = ACCESS_GROUPS.flatMap((g) => g.fields.map((f) => f.name));
-
 /** Form values for an employee already saved. */
 function fromEmployee(e: Row): Values {
   const next: Values = { ...INITIAL };
@@ -133,31 +78,17 @@ const toField = (f: CatalogField): Field => ({
   label: f.label,
   type: f.field_type,
   required: isMandatory(f),
-  options: f.options.map((o) => ({ value: o, label: optionLabel(o) })),
+  options: f.options.map((o) => ({ value: o, label: f.key === 'employment_status' ? optionLabel(o) : o })),
 });
 
 const inputClass = 'w-full px-4 py-2 border border-gray-200 rounded-2xl text-sm bg-white focus:ring-2 focus:ring-indigo-500 outline-none disabled:bg-gray-50 disabled:text-gray-400';
 
-/** Resizes the chosen image to a small square so it can be stored with the employee record. */
-function toThumbnail(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = 256;
-      const side = Math.min(img.width, img.height);
-      canvas.getContext('2d')!.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 256, 256);
-      URL.revokeObjectURL(img.src);
-      resolve(canvas.toDataURL('image/jpeg', 0.85));
-    };
-    img.onerror = () => reject(new Error('Could not read the image'));
-    img.src = URL.createObjectURL(file);
-  });
-}
-
 export default function EmployeeForm({ editId }: { editId?: string }) {
+  const own = useOwnFieldAccess(editId);
   const router = useRouter();
   const isEdit = !!editId;
+  // The People list may be closed to someone editing their own record.
+  const backTo = own.self ? `/hr/people/employees/${editId}` : '/hr/people/employees';
   const selected = useSelectedCompanyId();
   const stepIcon = useStepIcons();
   const [v, setV] = useState<Values>(INITIAL);
@@ -332,12 +263,13 @@ export default function EmployeeForm({ editId }: { editId?: string }) {
         groups: c.subcategories
           .map((s) => ({
             title: s.name,
-            fields: s.fields.filter((f) => shownKeys.has(f.key)).map((f) => withOptions(toField(f))),
+            fields: s.fields.filter((f) => shownKeys.has(f.key) && !own.hidden(f.key)).map((f) => withOptions(toField(f))),
           }))
           .filter((g) => g.fields.length),
       }))
       .filter((s) => s.groups.length),
-    {
+    // A person editing their own record gets neither documents nor system access.
+    ...(own.self ? [] : [{
       title: 'Documents',
       hint: 'PDF, JPG or PNG, up to 5 MB each. Files are uploaded when the employee is created.',
       groups: [],
@@ -347,13 +279,13 @@ export default function EmployeeForm({ editId }: { editId?: string }) {
       title: 'System Access',
       hint: "Record the employee's intended account and permissions. No login account or invitation is created yet.",
       groups: ACCESS_GROUPS,
-    },
+    }]),
   ];
 
   const fieldsOf = (s: Step) => s.groups.flatMap((g) => g.fields);
 
   const problem = (s: Step) => {
-    for (const f of fieldsOf(s).filter((x) => !OLD_KEYS.includes(x.name))) {
+    for (const f of fieldsOf(s).filter((x) => !OLD_KEYS.includes(x.name) && !own.locked(x.name))) {
       const value = (v[f.name] || '').trim();
       if (f.required && !value) return `${f.label} is required`;
       if (f.type === 'email' && value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return `${f.label} is not a valid email`;
@@ -436,7 +368,26 @@ export default function EmployeeForm({ editId }: { editId?: string }) {
         if (payload[from]) payload[to] = payload[from];
       });
 
-      const body = {
+      // Own record: send only the fields this person may change, so the rest stays exactly as saved.
+      const ownBody = () => {
+        const changed: Row = {};
+        const merged: Row = { ...(savedDetails || {}) };
+        for (const f of allFields(catalog).filter((x) => x.field_type !== 'file' && !OLD_KEYS.includes(x.key) && !own.locked(x.key))) {
+          const column = COLUMN_FOR[f.key];
+          if (column) {
+            if (column in payload) changed[column] = payload[column];
+            const mirror = MIRROR.find(([from]) => from === column)?.[1];
+            if (mirror && payload[column]) changed[mirror] = payload[column];
+            continue;
+          }
+          const key = f.key === 'work_phone_ext' ? 'work_extension' : f.key;
+          if (key in details) merged[key] = details[key];
+          else delete merged[key];
+        }
+        return { ...changed, details: merged };
+      };
+
+      const body = own.self ? ownBody() : {
         ...payload,
         // The form has no employment type; new employees start as permanent. Edits keep the saved value.
         ...(isEdit ? {} : { employment_type: 'PERMANENT' }),
@@ -456,13 +407,24 @@ export default function EmployeeForm({ editId }: { editId?: string }) {
       if (failed.length) setCreated({ failed });
       else {
         setFlashToast(isEdit ? 'Employee updated successfully' : 'Employee created successfully');
-        router.push('/hr/people/employees');
+        router.push(backTo);
       }
     } catch (e) {
       setError(getErrorMessage(e, isEdit ? 'Failed to save employee' : 'Failed to create employee'));
     } finally {
       setSaving(false);
     }
+  };
+
+  const control = (f: Field) => {
+    if (!own.self) return renderControl(f);
+    // Own record: what they can change is highlighted, the rest is dimmed and locked.
+    const editable = !own.locked(f.name);
+    return (
+      <fieldset disabled={!editable} className={editable ? 'rounded-2xl ring-2 ring-indigo-400 bg-indigo-50/50 p-1' : 'opacity-60 p-1'}>
+        {renderControl(f)}
+      </fieldset>
+    );
   };
 
   const display = (f: Field) => {
@@ -480,7 +442,8 @@ export default function EmployeeForm({ editId }: { editId?: string }) {
     setFiles((old) => ({ ...old, [name]: file }));
   };
 
-  const control = (f: Field) => {
+  // The person's own record: fields their level hides are left out, and those not set to Edit are locked.
+  const renderControl = (f: Field) => {
     const value = v[f.name] || '';
     switch (f.type) {
       case 'date':
@@ -513,7 +476,7 @@ export default function EmployeeForm({ editId }: { editId?: string }) {
   };
 
   const recordCard = (only: RecordKey, extra?: React.ReactNode) => (
-    <RecordSection inForm canEdit person={{ name: [v.first_name, v.last_name].filter(Boolean).join(' '), title: v.job_title, photo }} only={only} records={readRecords(v)} onSave={(key: RecordKey, rows: Entry[]) => set(key, JSON.stringify(rows))} extra={extra} />
+    <RecordSection inForm canEdit={!own.self} person={{ name: [v.first_name, v.last_name].filter(Boolean).join(' '), title: v.job_title, photo }} only={only} records={readRecords(v)} onSave={(key: RecordKey, rows: Entry[]) => set(key, JSON.stringify(rows))} extra={extra} />
   );
 
   const current = steps[step];
@@ -554,8 +517,8 @@ export default function EmployeeForm({ editId }: { editId?: string }) {
             ))}
           </div>
         )}
-        <Link href="/hr/people/employees" className="px-5 py-2 rounded-full bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700">
-          ← Back to People
+        <Link href={backTo} className="px-5 py-2 rounded-full bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700">
+          ← {own.self ? 'Back to my record' : 'Back to People'}
         </Link>
       </div>
 
@@ -647,7 +610,7 @@ export default function EmployeeForm({ editId }: { editId?: string }) {
               <p className="text-xs text-gray-500 mb-3">{current.hint}</p>
 
               {current === steps[0] && !current.documents && (
-                <label className="flex items-center gap-4 mb-4 cursor-pointer">
+                <label className={`flex items-center gap-4 mb-4 ${own.self ? '' : 'cursor-pointer'}`}>
                   {photo ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img data-photo src={photo} alt="" className="w-16 h-16 rounded-full object-cover" />
@@ -656,13 +619,14 @@ export default function EmployeeForm({ editId }: { editId?: string }) {
                       <span data-photo className="w-16 h-16 rounded-full bg-gray-100 flex items-center justify-center text-2xl">👤</span>
                     </DefaultAvatar>
                   )}
-                  <span>
+                  <span className={own.self ? 'hidden' : ''}>
                     <span className="block text-sm font-semibold text-gray-800">Upload Profile Photo</span>
                     <span className="block text-xs text-gray-500">JPG or PNG, recommended square image. Optional.</span>
                   </span>
                   <input
                     type="file"
                     accept="image/png,image/jpeg"
+                    disabled={own.self}
                     className="hidden"
                     onChange={(e) => {
                       const file = e.target.files?.[0];
@@ -696,7 +660,7 @@ export default function EmployeeForm({ editId }: { editId?: string }) {
                 }
                 return (
                 <div key={g.title || gi} className={gi > 0 ? 'mt-5 pt-4 border-t border-gray-100' : ''}>
-                  {g.title && (
+                  {g.title && !sameTitle(g.title, current.title) && (
                     <h3 className="text-sm font-semibold text-gray-900 mb-2">
                       <span aria-hidden className="mr-2 empty:hidden">{stepIcon(g.title)}</span>
                       {g.title}
@@ -729,6 +693,7 @@ export default function EmployeeForm({ editId }: { editId?: string }) {
                           <input
                             type="checkbox"
                             className="accent-indigo-600"
+                            disabled={own.locked(f.name)}
                             checked={v[f.name] === 'yes'}
                             onChange={(e) => set(f.name, e.target.checked ? 'yes' : '')}
                           />
@@ -740,8 +705,8 @@ export default function EmployeeForm({ editId }: { editId?: string }) {
                             <span className="block text-sm font-medium text-gray-800">{f.label}</span>
                             <span className="block text-xs text-gray-500 truncate">{files[f.label]?.name || 'PDF, JPG or PNG, up to 5 MB'}</span>
                           </span>
-                          <span className="px-3 py-1 rounded-full bg-gray-100 text-xs font-semibold">{files[f.label] ? 'Change' : 'Upload'}</span>
-                          <input type="file" accept="application/pdf,image/png,image/jpeg" className="hidden" onChange={(e) => pickFile(f.label, e)} />
+                          {!own.self && <span className="px-3 py-1 rounded-full bg-gray-100 text-xs font-semibold">{files[f.label] ? 'Change' : 'Upload'}</span>}
+                          <input type="file" accept="application/pdf,image/png,image/jpeg" className="hidden" disabled={own.self} onChange={(e) => pickFile(f.label, e)} />
                         </label>
                       ) : (
                         <div key={f.name} className={f.type === 'area' ? 'col-span-full' : ''}>
@@ -806,7 +771,7 @@ export default function EmployeeForm({ editId }: { editId?: string }) {
               </button>
             )}
             <div className="flex items-center gap-3">
-              <button type="button" onClick={() => router.push('/hr/people/employees')} className="h-10 px-3 text-sm font-semibold text-gray-500 hover:text-gray-800 transition">
+              <button type="button" onClick={() => router.push(backTo)} className="h-10 px-3 text-sm font-semibold text-gray-500 hover:text-gray-800 transition">
                 Cancel
               </button>
               {!isEdit && (

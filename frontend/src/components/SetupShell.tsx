@@ -4,10 +4,11 @@ import { createContext, Suspense, useContext, useEffect, useState } from 'react'
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { DashboardSidebar } from '@/components/DashboardSidebar';
+import MenuGate from '@/components/MenuGate';
 import { PageLoader } from '@/components/PageLoader';
 import { TopBar } from '@/components/TopBar';
 import { useMenuIcons } from '@/lib/menuIcons';
-import { activeLink, setupCategories } from '@/lib/setupMenu';
+import { activeLink, SetupCategory, setupCategories } from '@/lib/setupMenu';
 import { useAuthStore } from '@/stores/authStore';
 
 const FullWidthContext = createContext<(open: boolean) => void>(() => {});
@@ -36,7 +37,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   const categories = setupCategories(user);
   const active = activeLink(categories, pathname);
   // On /settings itself no page is open yet, so the address says which submenu to show.
-  const selected = active?.category ?? categories.find((c) => c.id === section) ?? categories[0];
+  const selected = active?.category ?? categories.find((c) => c.id === section) ?? (categories[0] as SetupCategory | undefined);
 
   return (
     <div className="h-[calc(100vh-72px)] flex flex-col bg-gray-50 overflow-hidden">
@@ -56,7 +57,7 @@ function Shell({ children }: { children: React.ReactNode }) {
               <Link
                 key={category.id}
                 href={category.flat ? category.links[0].href : `/settings?section=${category.id}`}
-                className={item(selected.id === category.id)}
+                className={item(selected?.id === category.id)}
               >
                 <span className="mr-2 empty:hidden">{menuIcon(category.title)}</span>
                 {category.title}
@@ -66,7 +67,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         </div>
 
         {/* Middle column: the category's pages (flat categories have none) */}
-        {!selected.flat && (
+        {selected && !selected.flat && (
           <div className={`app-side-menu w-80 shrink-0 bg-white border-t border-b border-r border-gray-200 overflow-hidden flex-col ${fullWidth ? 'hidden' : 'flex'}`}>
             <div className="px-4 py-3 border-b border-gray-200 bg-gray-50">
               <h3 className="font-semibold text-gray-900 text-sm">{selected.title}</h3>
@@ -85,7 +86,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         {/* Only this part changes between pages. The key starts each page scrolled to the top. */}
         <main key={pathname} className="flex-1 min-w-0 bg-white border-t border-b border-r border-gray-200 overflow-y-auto">
           <div className="p-4 min-h-full">
-            <FullWidthContext.Provider value={setFullWidth}>{children}</FullWidthContext.Provider>
+            <FullWidthContext.Provider value={setFullWidth}><MenuGate>{children}</MenuGate></FullWidthContext.Provider>
           </div>
         </main>
       </div>

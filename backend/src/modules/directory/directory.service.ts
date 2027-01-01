@@ -1,6 +1,7 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { PrismaService } from '@/common/database/prisma.service';
 import { requestContext, runUnscoped } from '@/common/request-context';
+import { DIRECTORY_MENU } from '@/common/auth/menu-access';
 import { ADMIN_ROLE } from '@/common/auth/permissions';
 import type { AuthUser } from '@/common/auth/auth-user';
 import { Audience, DEFAULT_CONFIG, DirectoryConfig } from './directory.config';
@@ -42,10 +43,12 @@ export class DirectoryService {
 
   async settings(user: AuthUser) {
     const config = await this.config();
+    // An access level that controls the menus can hide both as well.
+    const shown = !user.menus || DIRECTORY_MENU in user.menus;
     return {
       ...config,
-      canViewDirectory: allowed(user, config.directoryEnabled, config.directoryAudience),
-      canViewOrgChart: allowed(user, config.orgChartEnabled, config.orgChartAudience),
+      canViewDirectory: shown && allowed(user, config.directoryEnabled, config.directoryAudience),
+      canViewOrgChart: shown && allowed(user, config.orgChartEnabled, config.orgChartAudience),
     };
   }
 

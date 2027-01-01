@@ -6,6 +6,7 @@ import { resolveScope } from './access-scope';
 import type { AuthUser } from './auth-user';
 import { ANY_USER, IS_PUBLIC, PENDING_PASSWORD_OK, RESOURCE } from './decorators';
 import { verifyAccessToken } from './jwt';
+import { effectiveAccess, menuAllows } from './menu-access';
 import { ADMIN_ROLE, Action } from './permissions';
 
 const METHOD_ACTION: Record<string, Action> = {
@@ -49,25 +50,34 @@ export class JwtAuthGuard implements CanActivate {
       employee_id: user.employee_id,
       sessionId: payload.sid,
       must_change_password: user.must_change_password,
-      roles: user.roles.map((r) => r.name),
-      permissions: [...new Set(user.roles.flatMap((r) => r.permissions.map((p) => `${p.resource}:${p.action}`)))],
+      ...(await effectiveAccess(this.prisma, user)),
     };
     request.user = authUser;
     if (user.must_change_password && !meta<boolean>(PENDING_PASSWORD_OK)) {
       throw new ForbiddenException({ code: 'PASSWORD_CHANGE_REQUIRED', message: 'Set a new password to continue' });
     }
-    const scope = await resolveScope(this.prisma, authUser.roles, authUser.employee_id);
+    const scope = await resolveScope(this.prisma, authUser.roles, authUser.employee_id, authUser.level_scope);
     const store = requestContext.getStore();
     if (store) {
       store.user = authUser;
       store.scope = scope;
     }
 
+    const denied = new ForbiddenException('You do not have permission to do this');
+    const action = METHOD_ACTION[request.method];
+    // An access level with menus set up also decides which records each menu may change.
+    // Changing the person's own record needs no menu or module permission: EmployeeController
+    // allows only the fields their access level sets to Edit.
+    if (request.method === 'PATCH' && authUser.employee_id && request.path === `/employees/${authUser.employee_id}`) return true;
+
+    const byMenu = authUser.menus ? menuAllows(authUser.menus, request.path, action) : undefined;
+    if (byMenu === false) throw denied;
+
     if (meta<boolean>(ANY_USER) || authUser.roles.includes(ADMIN_ROLE)) return true;
 
     // A controller that names no module is admin-only.
     const resource = meta<string>(RESOURCE);
-    if (resource && authUser.permissions.includes(`${resource}:${METHOD_ACTION[request.method]}`)) return true;
-    throw new ForbiddenException('You do not have permission to do this');
+    if (resource && authUser.permissions.includes(`${resource}:${action}`)) return true;
+    throw denied;
   }
 }

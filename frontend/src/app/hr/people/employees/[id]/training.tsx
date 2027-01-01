@@ -10,7 +10,7 @@ import { Tracked, loadTracked } from '@/lib/training';
 type Entry = Record<string, string>;
 
 /** Entry value -> the Add Employee form field that holds one completed training. */
-const FORM_FIELDS: Record<string, string> = {
+export const FORM_FIELDS: Record<string, string> = {
   title: 'completed_title',
   category: 'completed_category',
   cost: 'completed_cost',

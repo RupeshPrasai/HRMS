@@ -136,7 +136,7 @@ export default function AccessLevelPage() {
     const name = `Copy of ${level.name}`;
     let id = '';
     const ok = await apply(async () => {
-      id = await addLevel({ type: level.type, name, description: level.description, access: { ...level.access } });
+      id = await addLevel({ type: level.type, name, description: level.description, access: { ...level.access }, menus: level.menus, scope: level.scope });
     }, `${name} created`);
     if (ok) setFilter(`level:${id}`);
   };

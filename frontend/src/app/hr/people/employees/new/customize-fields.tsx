@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { CatalogCategory, CatalogField, allFields } from './form-fields';
-import { useStepIcons } from '@/lib/stepIcons';
+import { sameTitle, useStepIcons } from '@/lib/stepIcons';
 
 export default function CustomizeFields({
   catalog,
@@ -95,7 +95,7 @@ export default function CustomizeFields({
                       <div key={s.id} className="px-6 py-3 border-t border-gray-200">
                         <div className="flex items-center justify-between mb-2">
                           <p className="text-sm font-semibold text-gray-900">
-                            <span aria-hidden className="mr-2 empty:hidden">{iconFor(s.name)}</span>
+                            <span aria-hidden className="mr-2 empty:hidden">{sameTitle(s.name, c.name) ? '' : iconFor(s.name)}</span>
                             {s.name}
                           </p>
                           {s.fields.length > 0 && (
@@ -152,7 +152,7 @@ export default function CustomizeFields({
                   <div key={s.id}>
                     <div className="flex items-center justify-between mb-2">
                       <p className="text-xs font-semibold text-gray-600">
-                        <span aria-hidden className="mr-2 empty:hidden">{iconFor(s.name)}</span>
+                        <span aria-hidden className="mr-2 empty:hidden">{sameTitle(s.name, c.name) ? '' : iconFor(s.name)}</span>
                         {s.name}
                       </p>
                       {s.fields.some((f) => !f.locked) && (

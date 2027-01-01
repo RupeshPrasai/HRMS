@@ -1,6 +1,7 @@
 import { ApiBearerAuth } from '@nestjs/swagger';
 import { Access, CurrentUser } from '@/common/auth/decorators';
 import type { AuthUser } from '@/common/auth/auth-user';
+import { EMPLOYEES_MENU } from '@/common/auth/menu-access';
 import { ADMIN_ROLE } from '@/common/auth/permissions';
 import {
   Controller,
@@ -25,9 +26,14 @@ import { CreateQuickEmployeeDto } from './dto/create-quick-employee.dto';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
 
-/** Changing or deleting an employee is for the superuser only, whatever module permissions a role has. */
-function superuserOnly(user: AuthUser) {
-  if (!user.roles.includes(ADMIN_ROLE)) throw new ForbiddenException('Only the superuser can edit or delete employees');
+/**
+ * Changing or deleting an employee is for the superuser and for access levels that give Edit on
+ * Employees, whatever module permissions a role has. Nobody else changes their own record: it holds their pay.
+ */
+function mayChange(user: AuthUser, id: string) {
+  if (user.roles.includes(ADMIN_ROLE)) return;
+  if (user.menus?.[EMPLOYEES_MENU] !== 'edit') throw new ForbiddenException('You do not have permission to edit or delete employees');
+  if (user.employee_id === id) throw new ForbiddenException('Ask an administrator to change your own record');
 }
 
 @ApiTags('Employees')
@@ -103,12 +109,16 @@ export class EmployeeController {
     status: 200,
     description: 'Employee updated successfully',
   })
-  update(
+  async update(
     @Param('id') id: string,
     @Body() updateEmployeeDto: UpdateEmployeeDto,
     @CurrentUser() user: AuthUser,
   ) {
-    superuserOnly(user);
+    // The person's own record: only the fields their access level sets to Edit.
+    if (!user.roles.includes(ADMIN_ROLE) && user.employee_id === id) {
+      return this.employeeService.update(id, await this.employeeService.selfEdit(id, updateEmployeeDto));
+    }
+    mayChange(user, id);
     return this.employeeService.update(id, updateEmployeeDto);
   }
 
@@ -119,7 +129,7 @@ export class EmployeeController {
     description: 'Employee deleted successfully',
   })
   remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
-    superuserOnly(user);
+    mayChange(user, id);
     if (user.employee_id === id) throw new ForbiddenException('You cannot delete your own employee record');
     return this.employeeService.remove(id);
   }

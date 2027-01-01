@@ -3,6 +3,8 @@ import { PrismaService } from '@/common/database/prisma.service';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
 import { visibleOwnerIds } from '@/common/company-scope';
+import { accessOf, changedFieldKeys } from '@/common/employee/self-fields';
+import { AccessLevelService } from '@/modules/access-level/access-level.service';
 import { requestContext, runUnscoped } from '@/common/request-context';
 import { hashPassword } from '@/common/auth/password';
 import { ADMIN_ROLE, DEFAULT_ROLES } from '@/common/auth/permissions';
@@ -13,7 +15,7 @@ import { join } from 'path';
 
 @Injectable()
 export class EmployeeService {
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService, private levels: AccessLevelService) {}
 
   async create(createEmployeeDto: CreateEmployeeDto) {
     const company = await this.prisma.company.findUnique({
@@ -246,7 +248,7 @@ export class EmployeeService {
     const { employee_id, details, date_of_birth, joined_date, ...rest } = dto;
     return {
       ...rest,
-      ...(date_of_birth ? { date_of_birth: new Date(date_of_birth) } : {}),
+      ...(date_of_birth !== undefined ? { date_of_birth: date_of_birth ? new Date(date_of_birth) : null } : {}),
       ...(joined_date ? { joined_date: new Date(joined_date) } : {}),
       ...(details ? { details: JSON.stringify(details) } : {}),
     };
@@ -336,6 +338,25 @@ export class EmployeeService {
         },
       },
     });
+  }
+
+  /**
+   * A person changing their own record may change only the fields their access level sets to Edit.
+   * Returns what to save: `email` is worked out here from the work and home emails, never taken from the request.
+   */
+  async selfEdit(id: string, input: UpdateEmployeeDto): Promise<UpdateEmployeeDto> {
+    const { email: _email, ...dto } = input;
+    const current = await this.prisma.employee.findUnique({ where: { id } });
+    if (!current) throw new NotFoundException('Employee not found');
+    const access = await this.levels.fieldAccessFor(id);
+    const locked = changedFieldKeys(current as unknown as Record<string, unknown>, dto as unknown as Record<string, unknown>).filter(
+      (key) => accessOf(access, key) !== 'edit',
+    );
+    if (locked.length) throw new ForbiddenException(`You cannot change these fields on your own record: ${locked.join(', ')}`);
+    if (dto.office_email === undefined && dto.personal_email === undefined) return dto;
+    const office = dto.office_email === undefined ? current.office_email : dto.office_email;
+    const personal = dto.personal_email === undefined ? current.personal_email : dto.personal_email;
+    return { ...dto, email: office || personal || current.email };
   }
 
   async update(id: string, updateEmployeeDto: UpdateEmployeeDto) {

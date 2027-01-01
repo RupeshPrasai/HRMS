@@ -3,6 +3,7 @@ import { createHash, randomBytes, randomUUID } from 'crypto';
 import { PrismaService } from '@/common/database/prisma.service';
 import { ACCESS_TTL_SECONDS, signAccessToken, verifyAccessToken } from '@/common/auth/jwt';
 import { hashPassword, verifyPassword } from '@/common/auth/password';
+import { effectiveAccess } from '@/common/auth/menu-access';
 import { ADMIN_ROLE } from '@/common/auth/permissions';
 import type { AuthUser } from '@/common/auth/auth-user';
 import { LoginDto } from './dto/login.dto';
@@ -222,8 +223,7 @@ export class AuthService {
         last_name: user.last_name,
         employee_id: user.employee_id,
         must_change_password: user.must_change_password,
-        roles: user.roles.map((r) => r.name),
-        permissions: [...new Set(user.roles.flatMap((r) => r.permissions.map((p) => `${p.resource}:${p.action}`)))],
+        ...(await effectiveAccess(this.prisma, user)),
       },
     };
   }

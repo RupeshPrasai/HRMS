@@ -5,8 +5,10 @@ import Link from 'next/link';
 import { showToast } from '@/components/Toast';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { apiClient, getErrorMessage } from '@/lib/api';
-import { Access, LevelType, addLevel, levelTitle, loadLevels, updateLevel } from '@/lib/accessLevels';
-import { useStepIcons } from '@/lib/stepIcons';
+import MenuAccessEditor from '@/components/MenuAccessEditor';
+import { Access, LevelScope, LevelType, Menus, addLevel, levelTitle, loadLevels, updateLevel } from '@/lib/accessLevels';
+import { MENU_PRESETS } from '@/lib/menuAccess';
+import { sameTitle, useStepIcons } from '@/lib/stepIcons';
 
 const ACCESS_OPTIONS: { value: Access; label: string }[] = [
   { value: 'none', label: 'No Access' },
@@ -20,7 +22,8 @@ const BULK_OPTIONS: { value: Access; label: string }[] = [
   { value: 'view', label: 'View Only' },
 ];
 
-const DEFAULT_ACCESS: Access = 'none';
+// A field the level does not list is view only.
+const DEFAULT_ACCESS: Access = 'view';
 
 const ICON_PATHS: Record<Access, string> = {
   none: 'M7 11V8a5 5 0 0 1 10 0v3M6 11h12v10H6z',
@@ -65,6 +68,11 @@ interface CatalogCategory {
   name: string;
   subcategories: CatalogSubcategory[];
 }
+
+const PARTS = [
+  { id: 'menus', title: 'Menus & Submenus', text: 'Choose which pages people with this Access Level can open and change.' },
+  { id: 'fields', title: 'Employee Information', text: 'Choose which employee fields people with this Access Level will see.' },
+] as const;
 
 const accessLabel = (value: Access) => ACCESS_OPTIONS.find((o) => o.value === value)?.label ?? '';
 
@@ -152,6 +160,10 @@ export default function AccessLevelWizard({ type: newType, levelId }: { type?: L
   const [activeTab, setActiveTab] = useState('');
   // Access per field key; fields not set yet use DEFAULT_ACCESS.
   const [access, setAccess] = useState<Record<string, Access>>({});
+  // A new level starts with a sensible menu for its type; null = the level does not control the menus.
+  const [menus, setMenus] = useState<Menus | null>(editing ? null : MENU_PRESETS[newType ?? 'employee']);
+  const [scope, setScope] = useState<LevelScope | null>(editing ? null : 'own');
+  const [part, setPart] = useState<'menus' | 'fields'>('menus');
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
@@ -164,6 +176,8 @@ export default function AccessLevelWizard({ type: newType, levelId }: { type?: L
         setName(level.name);
         setDescription(level.description);
         setAccess(level.access);
+        setMenus(level.menus);
+        setScope(level.scope);
         setLoaded(true);
       })
       .catch((err) => setLoadError(getErrorMessage(err, 'Failed to load the access level')));
@@ -214,7 +228,7 @@ export default function AccessLevelWizard({ type: newType, levelId }: { type?: L
     Object.entries(access).forEach(([key, value]) => {
       if (value !== DEFAULT_ACCESS) saved[key] = value;
     });
-    const values = { name: name.trim(), description: description.trim(), access: saved };
+    const values = { name: name.trim(), description: description.trim(), access: saved, menus, scope: type === 'custom' ? scope : null };
     let id = levelId;
     setSaving(true);
     setLoadError('');
@@ -313,17 +327,28 @@ export default function AccessLevelWizard({ type: newType, levelId }: { type?: L
         <div className="rounded-xl bg-white p-6 shadow-sm">
           <h2 className="text-xl font-bold header-text">What Can People with this Access Level See?</h2>
 
-          <div className="mt-4 grid grid-cols-2 gap-3">
-            <div className="rounded-lg border-b-2 border-indigo-600 bg-white p-3">
-              <div className="font-semibold text-gray-900">See About Themselves</div>
-              <div className="text-sm text-gray-500">Choose what people with this Access Level will see about themselves.</div>
-            </div>
-            <div className="rounded-lg bg-gray-50 p-3">
-              <div className="font-semibold text-gray-900">See on Home</div>
-              <div className="text-sm text-gray-500">Choose what should show on Home for people with this Access Level.</div>
-            </div>
+          <div role="tablist" className="mt-4 grid grid-cols-2 gap-3">
+            {PARTS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                role="tab"
+                aria-selected={part === p.id}
+                onClick={() => setPart(p.id)}
+                className={`rounded-lg p-3 text-left ${part === p.id ? 'border-b-2 border-indigo-600 bg-white' : 'bg-gray-50 hover:bg-gray-100'}`}
+              >
+                <span className="block font-semibold text-gray-900">{p.title}</span>
+                <span className="block text-sm text-gray-500">{p.text}</span>
+              </button>
+            ))}
           </div>
 
+          {part === 'menus' && loaded && (
+            <MenuAccessEditor type={type} scopeText={text.scope} menus={menus} onMenus={setMenus} scope={scope} onScope={setScope} />
+          )}
+
+          {part === 'fields' && (
+          <>
           <p className="mt-4 text-sm text-gray-600">{text.scope}</p>
 
           {/* Tabs = catalog categories */}
@@ -388,7 +413,7 @@ export default function AccessLevelWizard({ type: newType, levelId }: { type?: L
                           className="text-left font-medium header-text"
                         >
                           <span className="mr-1 inline-block w-3 text-xs">{isOpen ? '▾' : '▸'}</span>
-                          <span aria-hidden className="mr-2 empty:hidden">{iconFor(sub.name)}</span>
+                          <span aria-hidden className="mr-2 empty:hidden">{sameTitle(sub.name, tab.name) ? '' : iconFor(sub.name)}</span>
                           {sub.name}
                           {!isOpen && (
                             <span className="ml-4 block text-xs font-normal text-gray-500">{sub.fields.map((f) => f.label).join(', ')}</span>
@@ -426,6 +451,8 @@ export default function AccessLevelWizard({ type: newType, levelId }: { type?: L
                 })}
               </div>
             </>
+          )}
+          </>
           )}
         </div>
       )}

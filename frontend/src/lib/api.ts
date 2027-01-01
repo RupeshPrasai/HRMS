@@ -625,6 +625,10 @@ class ApiClient {
     return this.client.get(`/employees/${id}/documents/${documentId}/file`, { responseType: 'blob' });
   }
 
+  async getMyFieldAccess() {
+    return this.client.get('/access-levels/my-fields');
+  }
+
   async getAddEmployeeFormCatalog() {
     return this.client.get('/add-employee-form/catalog');
   }

@@ -12,6 +12,8 @@ export interface User {
   must_change_password?: boolean;
   roles: string[];
   permissions: string[];
+  /** Page address -> view | edit, when the access level controls the menus; null = it does not. */
+  menus?: Record<string, 'view' | 'edit'> | null;
 }
 
 interface AuthState {
@@ -31,6 +33,13 @@ interface AuthState {
 /** Admins may do everything; others need the module permission. */
 export const can = (user: User | null, permission: string) =>
   !!user && (user.roles?.includes('Admin') || user.permissions?.includes(permission));
+
+/** Whether a menu entry shows. `otherwise` is the rule for people whose access level does not control the menus. */
+export const showsMenu = (user: User | null, href: string, otherwise = true) => (user?.menus ? href in user.menus : otherwise);
+
+/** Admins, and access levels with Edit on Employees, but never on one's own record. The API enforces the same. */
+export const canEditEmployees = (user: User | null, employeeId?: string) =>
+  !!user && (user.roles?.includes('Admin') || (user.menus?.['/hr/people/employees'] === 'edit' && (!employeeId || user.employee_id !== employeeId)));
 
 export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,

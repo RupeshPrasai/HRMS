@@ -6,6 +6,7 @@ import { AccessLevelService } from './access-level.service';
 @Module({
   imports: [PrismaModule],
   controllers: [AccessLevelController],
+  exports: [AccessLevelService],
   providers: [AccessLevelService],
 })
 export class AccessLevelModule {}

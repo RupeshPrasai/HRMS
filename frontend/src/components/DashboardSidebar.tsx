@@ -5,7 +5,9 @@ import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { useChosenIcons } from '@/lib/stepIcons';
 import { useDirectorySettings } from '@/lib/directory';
-import { can, useAuthStore } from '@/stores/authStore';
+import { NAV_ITEMS, NavItem } from '@/lib/mainMenu';
+import { setupCategories } from '@/lib/setupMenu';
+import { can, showsMenu, useAuthStore } from '@/stores/authStore';
 
 const ICON_PATHS: Record<string, string> = {
   home: 'M3 10.5L12 3l9 7.5V21h-6v-6H9v6H3z',
@@ -39,54 +41,25 @@ function MenuIcon({ label, name, className }: { label: string; name?: string; cl
   return chosen ? <span aria-hidden className="leading-none">{chosen}</span> : null;
 }
 
-type NavItem =
-  | { label: string; icon: string; href: string }
-  | { label: string; icon: string; submenu: { label: string; href: string }[] };
-
-// Only People, Agents, Time & Attendance and Administration > Settings are shown for now.
-// Other menu items are hidden (not deleted); add them back here when their features are built.
-const NAV_ITEMS: NavItem[] = [
-  {
-    label: 'People',
-    icon: 'users',
-    submenu: [
-      { label: 'Employees', href: '/hr/people/employees' },
-    ],
-  },
-  {
-    label: 'Agents',
-    icon: 'bot',
-    submenu: [
-      { label: 'All Agents', href: '/agents' },
-      { label: 'Add Agent', href: '/agents/new' },
-    ],
-  },
-  {
-    label: 'Time & Attendance',
-    icon: 'clock',
-    submenu: [
-      { label: 'Daily attendance', href: '/hr/time-attendance/daily' },
-      { label: 'Monthly report', href: '/hr/time-attendance/monthly' },
-      { label: 'Shift templates', href: '/hr/time-attendance/templates' },
-      { label: 'Assign shifts', href: '/hr/time-attendance/assign' },
-      { label: 'Rotations', href: '/hr/time-attendance/rotations' },
-    ],
-  },
-];
-
 export function DashboardSidebar() {
   const pathname = usePathname();
   const { settings: directory } = useDirectorySettings();
   // Company Directory is listed only for those the directory settings allow.
-  const navItems = NAV_ITEMS.map((item) =>
+  const navItems = NAV_ITEMS.map((item): NavItem =>
     item.label === 'People' && 'submenu' in item && (directory?.canViewDirectory || directory?.canViewOrgChart)
-      ? { ...item, submenu: [...item.submenu, { label: 'Company Directory', href: '/hr/people/directory' }] }
+      ? { ...item, submenu: item.submenu.some((s) => s.href === '/hr/people/directory') ? item.submenu : [...item.submenu, { label: 'Company Directory', href: '/hr/people/directory' }] }
       : item
   );
 
   const user = useAuthStore((state) => state.user);
   // Hiding the item is convenience only; the API enforces access.
-  const items = navItems.filter((item) => item.label !== 'Time & Attendance' || can(user, 'ATTENDANCE:READ'));
+  const items = navItems.flatMap((item): NavItem[] => {
+    const byRole = item.label !== 'Time & Attendance' || can(user, 'ATTENDANCE:READ');
+    if (!('submenu' in item)) return showsMenu(user, item.href, byRole) ? [item] : [];
+    const submenu = item.submenu.filter((sub) => showsMenu(user, sub.href, byRole));
+    return submenu.length ? [{ ...item, submenu }] : [];
+  });
+  const hasSettings = setupCategories(user).length > 0;
 
   // Which menu section a page belongs to. Only one section is open at a time.
   const sectionOf = (path: string) =>
@@ -164,7 +137,7 @@ export function DashboardSidebar() {
           );
         })}
 
-        <div className="pt-1">
+        {hasSettings && <div className="pt-1">
           <button
             onClick={() => toggleMenu('Administration')}
             className="w-full flex items-center justify-between h-11 px-4 rounded-xl text-[14px] font-medium transition text-[rgb(var(--h-fg)/0.8)] hover:bg-[rgb(var(--h-fg)/0.1)] hover:text-[rgb(var(--h-fg))]"
@@ -185,7 +158,7 @@ export function DashboardSidebar() {
               </Link>
             </div>
           )}
-        </div>
+        </div>}
       </nav>
     </aside>
   );

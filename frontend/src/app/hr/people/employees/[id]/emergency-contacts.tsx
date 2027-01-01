@@ -9,7 +9,7 @@ import { COUNTRIES } from '../new/record-sections';
 export type Contact = Record<string, string>;
 
 /** Contact value -> the form field that holds the same thing for the primary contact. */
-const FORM_FIELDS: Record<string, string> = {
+export const FORM_FIELDS: Record<string, string> = {
   name: 'emergency_name',
   relationship: 'emergency_relationship',
   work_phone: 'emergency_work_phone',

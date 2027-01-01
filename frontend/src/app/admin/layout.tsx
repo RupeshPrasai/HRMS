@@ -1,5 +1,6 @@
 'use client';
 
+import MenuGate from '@/components/MenuGate';
 import { PageLoader } from '@/components/PageLoader';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/stores/authStore';
@@ -34,7 +35,7 @@ export default function AdminLayout({
         <TopBar />
 
         <main className="w-full">
-          {children}
+          <MenuGate>{children}</MenuGate>
         </main>
       </div>
     </div>

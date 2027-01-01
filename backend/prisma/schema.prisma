@@ -1172,6 +1172,8 @@ model AccessLevel {
   name        String
   description String   @default("")
   access      String   @default("{}") // JSON: add-employee-form field key -> view | edit | edit-approval
+  menus       String? // JSON: page address -> view | edit; missing = hidden. null = not set up, the role decides
+  scope       String? // custom levels: own | reports | company. null = the role decides
   is_default  Boolean  @default(false) // applies to everyone who is in no other level
   created_at  DateTime @default(now())
   updated_at  DateTime @updatedAt
