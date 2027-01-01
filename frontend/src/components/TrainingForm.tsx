@@ -4,6 +4,7 @@ import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
 import { EmployeeRow } from '@/components/AddEmployeesModal';
 import EmployeeFilterDialog from '@/components/EmployeeFilterDialog';
 import SelectWithAdd from '@/components/SelectWithAdd';
+import { useSetupFullWidth } from '@/components/SetupShell';
 import { apiClient } from '@/lib/api';
 import { PICKED_KEY, Training, TrainingCategory } from '@/lib/training';
 import { COURSES } from '@/lib/trainingLibrary';
@@ -71,12 +72,8 @@ export default function TrainingForm({ training, categories, onAddCategory, onSa
       .catch(() => setEmployees([]));
   }, []);
 
-  // Asks the Setup & Configuration page around this frame to hide its menu while the form is open.
-  useEffect(() => {
-    const tell = (open: boolean) => window.parent.postMessage({ type: 'setup:full-width', open }, window.location.origin);
-    tell(true);
-    return () => tell(false);
-  }, []);
+  // The form needs the whole width, so the Setup menus are hidden while it is open.
+  useSetupFullWidth();
 
   // 'yearly' is how the ready-made courses say every 1 year.
   const every = entry.frequency === 'yearly' ? '1' : entry.months;

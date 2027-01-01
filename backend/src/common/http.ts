@@ -1,7 +1,8 @@
 import { ArgumentsHost, CallHandler, Catch, ConflictException, ExecutionContext, Injectable, NestInterceptor, NotFoundException } from '@nestjs/common';
 import { BaseExceptionFilter } from '@nestjs/core';
 import { Prisma } from '@prisma/client';
-import { from, mergeMap } from 'rxjs';
+import { catchError, from, mergeMap, throwError } from 'rxjs';
+import { invalidate } from './cache/cache';
 import { saveAudit } from './database/data-hooks';
 import { PrismaService } from './database/prisma.service';
 import { requestContext } from './request-context';
@@ -12,10 +13,18 @@ export class AuditFlushInterceptor implements NestInterceptor {
   constructor(private prisma: PrismaService) {}
 
   intercept(_context: ExecutionContext, next: CallHandler) {
+    // A transaction has committed or rolled back by now; clearing after a rollback does no harm.
+    const flushCache = async () => {
+      const pending = requestContext.getStore()?.pendingCache;
+      if (pending?.size) await invalidate(pending);
+      pending?.clear();
+    };
     return next.handle().pipe(
+      catchError((error) => from(flushCache()).pipe(mergeMap(() => throwError(() => error)))),
       mergeMap((result) =>
         from(
           (async () => {
+            await flushCache();
             const store = requestContext.getStore();
             if (store?.pendingAudit.length) await saveAudit(this.prisma, store, store.pendingAudit.splice(0));
             return result;

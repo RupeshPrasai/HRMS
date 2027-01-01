@@ -21,11 +21,14 @@ export class BootstrapService implements OnApplicationBootstrap {
   }
 
   private async ensureRoles() {
+    // Permissions that did not exist before this start: existing roles get theirs once.
+    const added = new Set<string>();
     for (const resource of RESOURCES) {
       for (const action of ACTIONS) {
         const where = { resource_action: { resource, action } };
         if (!(await this.prisma.permission.findUnique({ where }))) {
           await this.prisma.permission.create({ data: { name: `${resource}:${action}`, resource, action } });
+          added.add(`${resource}:${action}`);
         }
       }
     }
@@ -36,6 +39,10 @@ export class BootstrapService implements OnApplicationBootstrap {
         await this.prisma.role.create({ data: { name, description: role.description, permissions: { connect } } });
       } else if (name === ADMIN_ROLE && existing.permissions.length < connect.length) {
         await this.prisma.role.update({ where: { name }, data: { permissions: { connect } } });
+      } else {
+        // Only brand-new permissions, so changes made on the Users screen are not undone.
+        const fresh = connect.filter((p) => added.has(p.name));
+        if (fresh.length) await this.prisma.role.update({ where: { name }, data: { permissions: { connect: fresh } } });
       }
     }
   }

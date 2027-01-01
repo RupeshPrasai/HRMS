@@ -4,9 +4,12 @@ services:
   # Redis cache
   redis:
     image: redis:7-alpine
-    container_name: hrms-redis
+    # 6380 and its own name, so it does not clash with a Redis from another project on 6379.
+    # Reachable from this computer only: it holds staff names and punch times and has no password.
+    container_name: hrmss-redis
+    restart: unless-stopped
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6380:6379"
     volumes:
       - redis_data:/data
     command: redis-server --appendonly yes
@@ -44,16 +47,26 @@ services:
     networks:
       - hrms-network
 
-  # PostgreSQL database (optional - currently using SQLite)
-  # postgres:
-  #   image: postgres:16-alpine
-  #   container_name: hrms-postgres
-  #   ports:
-  #     - "5432:5432"
-  #   environment:
-  #     POSTGRES_USER: hrms_user
-  #     POSTGRES_PASSWORD: hrms_password
-  #     POSTGRES_DB: hrms_db
+  # PostgreSQL database. Credentials come from the environment (defaults match backend/.env.example).
+  postgres:
+    image: postgres:16-alpine
+    container_name: hrmss-postgres
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-hrms_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-hrms_password}
+      POSTGRES_DB: ${POSTGRES_DB:-hrms_db}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-hrms_user} -d ${POSTGRES_DB:-hrms_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - hrms-network
   #   volumes:
   #     - postgres_data:/var/lib/postgresql/data
   #   networks:
@@ -63,7 +76,7 @@ volumes:
   redis_data:
   minio_data:
   rabbitmq_data:
-  # postgres_data:
+  postgres_data:
 
 networks:
   hrms-network:

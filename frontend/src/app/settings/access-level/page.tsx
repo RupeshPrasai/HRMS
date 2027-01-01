@@ -37,8 +37,6 @@ const formatLogin = (iso: string) => {
 export default function AccessLevelPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const embedded = searchParams.get('embedded') === 'true';
-  const qs = embedded ? '?embedded=true' : '';
 
   const initialLevel = searchParams.get('level');
   const initialGroup = searchParams.get('group');
@@ -126,7 +124,7 @@ export default function AccessLevelPage() {
 
   const choose = (type: LevelType) => {
     setMenuOpen(false);
-    router.push(`/settings/access-level/new/${type}${qs}`);
+    router.push(`/settings/access-level/new/${type}`);
   };
 
   const remove = async (id: string) => {
@@ -296,7 +294,7 @@ export default function AccessLevelPage() {
                     <button
                       type="button"
                       role="menuitem"
-                      onClick={() => router.push(`/settings/access-level/edit?id=${selectedLevel.id}${embedded ? '&embedded=true' : ''}`)}
+                      onClick={() => router.push(`/settings/access-level/edit?id=${selectedLevel.id}`)}
                       className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm text-gray-900 hover:bg-gray-50"
                     >
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 shrink-0" aria-hidden>

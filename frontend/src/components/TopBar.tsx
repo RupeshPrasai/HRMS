@@ -57,7 +57,18 @@ export function TopBar() {
   const loadCompanies = () =>
     apiClient
       .getOrganizations()
-      .then((res) => setOrganizations(res.data))
+      .then((res) => {
+        const list: OrgItem[] = res.data;
+        setOrganizations(list);
+        // A remembered company that no longer exists (deleted, or another database) is forgotten:
+        // the bar would show "All Companies" while pages still sent the old id.
+        const stored = localStorage.getItem(SELECTED_COMPANY_KEY);
+        const known = list.some((o) => orgScopeId(o.id) === stored || (o.companies || []).some((c) => c.id === stored));
+        if (stored && stored !== ALL_COMPANIES && !known) {
+          setSelectedId(ALL_COMPANIES);
+          setSelectedCompanyId(ALL_COMPANIES);
+        }
+      })
       .catch((err) => console.error('Failed to load companies', err));
 
   useEffect(() => {

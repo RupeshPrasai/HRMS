@@ -1,0 +1,36 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{B8F263D4-312A-46A4-868A-CFE0F99747B5}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HrmsConnector.Service", "src\HrmsConnector.Service\HrmsConnector.Service.csproj", "{4D1A2D49-A4CF-447A-B58C-97F18D5B97EF}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{55AEEBF3-FA4A-4352-86BA-079067F3E9AB}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HrmsConnector.Tests", "tests\HrmsConnector.Tests\HrmsConnector.Tests.csproj", "{93DD2443-893C-48A4-9B66-53B5BB8BBB0A}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{4D1A2D49-A4CF-447A-B58C-97F18D5B97EF}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{4D1A2D49-A4CF-447A-B58C-97F18D5B97EF}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{4D1A2D49-A4CF-447A-B58C-97F18D5B97EF}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{4D1A2D49-A4CF-447A-B58C-97F18D5B97EF}.Release|Any CPU.Build.0 = Release|Any CPU
+		{93DD2443-893C-48A4-9B66-53B5BB8BBB0A}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{93DD2443-893C-48A4-9B66-53B5BB8BBB0A}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{93DD2443-893C-48A4-9B66-53B5BB8BBB0A}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{93DD2443-893C-48A4-9B66-53B5BB8BBB0A}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{4D1A2D49-A4CF-447A-B58C-97F18D5B97EF} = {B8F263D4-312A-46A4-868A-CFE0F99747B5}
+		{93DD2443-893C-48A4-9B66-53B5BB8BBB0A} = {55AEEBF3-FA4A-4352-86BA-079067F3E9AB}
+	EndGlobalSection
+EndGlobal

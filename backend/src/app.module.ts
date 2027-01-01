@@ -24,6 +24,8 @@ import { JobProfileModule } from '@/modules/job-profile/job-profile.module';
 import { JobFamilyModule } from '@/modules/job-family/job-family.module';
 import { LocationModule } from '@/modules/location/location.module';
 import { LoginPageModule } from '@/modules/login-page/login-page.module';
+import { AttendanceModule } from '@/modules/attendance/attendance.module';
+import { ShiftModule } from './modules/shift/shift.module';
 // import { GradeModule } from '@/modules/grade/grade.module';
 // import { JobModule } from '@/modules/job/job.module';
 // import { PositionModule } from '@/modules/position/position.module';
@@ -54,6 +56,8 @@ import { LoginPageModule } from '@/modules/login-page/login-page.module';
     EmployeeModule,
     DirectoryModule,
     AccessLevelModule,
+    AttendanceModule,
+    ShiftModule,
     // GradeModule,
     // JobModule,
     // PositionModule,

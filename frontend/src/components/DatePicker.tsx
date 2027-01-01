@@ -22,6 +22,7 @@ const MODE_KEY = 'datePickerCalendar';
 const MODE_EVENT = 'date-picker-calendar-changed';
 const AD_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+const WEEKDAYS_LONG = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const AD_MIN_YEAR = 1944;
 const AD_MAX_YEAR = 2100;
 
@@ -114,7 +115,7 @@ const anchorView = (m: Mode, iso: string) => {
   return { y: bs.year, m: bs.month };
 };
 
-const showDate = (mode: Mode, iso: string) => {
+export const showDate = (mode: Mode, iso: string) => {
   if (!iso || mode === 'AD') return iso;
   const bs = isoToBs(iso);
   return bs ? `${bs.year}-${pad(bs.month + 1)}-${pad(bs.day)}` : iso;
@@ -452,6 +453,127 @@ export function DateRangePicker({
           }
         />
       )}
+    </div>
+  );
+}
+
+/** The Sunday that starts the week of the given date. */
+export const weekStart = (iso: string) => {
+  const d = fromIso(iso);
+  d.setDate(d.getDate() - d.getDay());
+  return toIso(d);
+};
+const weekEnd = (start: string) => {
+  const d = fromIso(start);
+  d.setDate(d.getDate() + 6);
+  return toIso(d);
+};
+
+interface WeekProps {
+  /** The Sunday of the chosen week, as an AD ISO date. */
+  value: string;
+  onChange: (start: string) => void;
+  className?: string;
+}
+
+/** A date range that is always one whole week, Sunday to Saturday: picking any day picks its week. */
+export function WeekRangePicker({ value, onChange, className = '' }: WeekProps) {
+  const { open, setOpen, ref } = usePopup();
+  const [mode, setMode] = useCalendarMode();
+  const [view, setView] = useState<{ y: number; m: number }>({ y: 0, m: 0 });
+  const end = weekEnd(value);
+
+  const openPicker = () => {
+    setView(anchorView(mode, value));
+    setOpen(true);
+  };
+  const toggleMode = () => {
+    const next: Mode = mode === 'AD' ? 'BS' : 'AD';
+    setMode(next);
+    setView(anchorView(next, value));
+  };
+  const pick = (iso: string) => {
+    onChange(weekStart(iso));
+    setOpen(false);
+  };
+
+  return (
+    <div className="relative" ref={ref}>
+      <button type="button" data-date-field aria-label="Week" onClick={openPicker} className={`flex items-center justify-between gap-2 text-left ${className}`}>
+        <span className="whitespace-nowrap">{`${showDate(mode, value)} → ${showDate(mode, end)}`}</span>
+        <span className="flex items-center gap-2" aria-hidden="true">
+          <CalendarFlag mode={mode} className="h-4" />
+          <span>📅</span>
+        </span>
+      </button>
+
+      {open && (
+        <CalendarPopup
+          mode={mode}
+          onToggleMode={toggleMode}
+          view={view}
+          setView={setView}
+          isSelected={(iso) => iso === value || iso === end}
+          isBetween={(iso) => iso > value && iso < end}
+          blocked={() => false}
+          onPick={pick}
+          footer={
+            <>
+              <span className="text-gray-500">Pick any day of the week</span>
+              <button type="button" onClick={() => pick(toIso(new Date()))} className={footerButton}>
+                This week
+              </button>
+            </>
+          }
+        />
+      )}
+    </div>
+  );
+}
+
+/** The weekday and day number of a date in the chosen calendar, for a column heading. */
+export const dayParts = (mode: Mode, iso: string) => {
+  const date = fromIso(iso);
+  const bs = mode === 'BS' ? isoToBs(iso) : null;
+  return { weekday: WEEKDAYS_LONG[date.getDay()], day: bs ? bs.day : date.getDate() };
+};
+
+/** The first and last day of the month holding the date, in the chosen calendar. */
+export const monthRange = (mode: Mode, iso: string) => {
+  const bs = mode === 'BS' ? isoToBs(iso) : null;
+  if (bs) {
+    const { year, month } = bs;
+    return { start: toIso(bsToAd({ year, month, day: 1 })), end: toIso(bsToAd({ year, month, day: bsMonthLength(year, month) })) };
+  }
+  const d = fromIso(iso);
+  return { start: toIso(new Date(d.getFullYear(), d.getMonth(), 1)), end: toIso(new Date(d.getFullYear(), d.getMonth() + 1, 0)) };
+};
+
+/** Month and year dropdowns, in the chosen calendar. Gives back the first day of the month. */
+export function MonthPicker({ value, onChange }: { value: string; onChange: (start: string) => void }) {
+  const [mode, setMode] = useCalendarMode();
+  const view = anchorView(mode, value);
+  const first = mode === 'AD' ? AD_MIN_YEAR : BS_FIRST_YEAR;
+  const last = mode === 'AD' ? AD_MAX_YEAR : BS_LAST_YEAR;
+  const pick = (y: number, m: number) => onChange(mode === 'AD' ? toIso(new Date(y, m, 1)) : toIso(bsToAd({ year: y, month: m, day: 1 })));
+  const select = 'px-3 py-2.5 border border-gray-300 rounded-lg bg-white text-sm font-semibold text-gray-900';
+
+  return (
+    <div className="flex items-center gap-2">
+      <select aria-label="Month" value={view.m} onChange={(e) => pick(view.y, Number(e.target.value))} className={select}>
+        {(mode === 'AD' ? AD_MONTHS : BS_MONTH_NAMES).map((name, i) => (
+          <option key={name} value={i}>{name}</option>
+        ))}
+      </select>
+      <select aria-label="Year" value={view.y} onChange={(e) => pick(Number(e.target.value), view.m)} className={select}>
+        {Array.from({ length: last - first + 1 }, (_, i) => first + i).map((y) => (
+          <option key={y} value={y}>{y}</option>
+        ))}
+      </select>
+      <button type="button" onClick={() => setMode(mode === 'AD' ? 'BS' : 'AD')} title={mode === 'AD' ? 'Switch to Nepali calendar (BS)' : 'Switch to English calendar (AD)'} className={`${select} flex items-center gap-2`}>
+        <CalendarFlag mode={mode} className="h-4" />
+        {mode}
+      </button>
     </div>
   );
 }

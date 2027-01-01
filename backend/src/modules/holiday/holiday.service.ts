@@ -1,139 +1,199 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '@/common/database/prisma.service';
-import { CopyHolidaysDto, CreateHolidayDto } from './dto/holiday.dto';
+import { AddHolidaysDto, HolidayDto, HolidayTargetDto } from './dto';
+import { appliesTo, fromDay, isDay, occurrence, Person, toDay } from './holiday-dates';
 
-/** Holiday dates are calendar days, stored at midnight UTC so no time zone can shift them. */
-const dayOf = (iso: string) => new Date(`${iso.slice(0, 10)}T00:00:00.000Z`);
+const MAX_DAYS = 31;
+
+const targetKey = (targets: { type: string; target_id: string }[]) =>
+  targets.map((t) => `${t.type}:${t.target_id}`).sort().join(',');
 
 @Injectable()
 export class HolidayService {
+  private listeners: ((companyId: string) => Promise<void>)[] = [];
+
   constructor(private prisma: PrismaService) {}
 
-  private async assertOrg(organizationId: string) {
-    const org = await this.prisma.organization.findUnique({ where: { id: organizationId } });
-    if (!org) throw new NotFoundException('Organization not found');
+  /** For modules that build on the holidays. This one stays unaware of them. */
+  onChange(listener: (companyId: string) => Promise<void>) {
+    this.listeners.push(listener);
   }
 
-  private yearRange(year: number) {
-    return { gte: new Date(Date.UTC(year, 0, 1)), lt: new Date(Date.UTC(year + 1, 0, 1)) };
+  private async changed(companyId: string) {
+    for (const listener of this.listeners) await listener(companyId);
   }
 
-  private data(dto: CreateHolidayDto) {
-    const date = dayOf(dto.date);
-    const end = dto.end_date ? dayOf(dto.end_date) : null;
-    if (end && end < date) {
-      throw new BadRequestException('"To" date must not be before "From" date');
+  private live(companyId: string) {
+    return this.prisma.holiday.findMany({ where: { company_id: companyId, removed_at: null }, include: { targets: true } });
+  }
+
+  /** The holidays of one year, earliest first, with the names of who they apply to. */
+  async list(companyId: string, year: number) {
+    if (!companyId || !Number.isInteger(year) || year < 1900 || year > 2200) {
+      throw new BadRequestException('companyId and year are required');
     }
-    if (dto.pay?.mode === 'HOURS' && !dto.pay.rows?.length) {
-      throw new BadRequestException('Enter the holiday hours');
-    }
-    if (dto.pay?.mode === 'RATE' && !dto.pay.rate) {
-      throw new BadRequestException('Enter the pay rate multiplier');
-    }
-    return {
-      end_date: end && end > date ? end : null,
-      hidden: dto.hidden ?? false,
-      audience: dto.audience ? JSON.stringify(dto.audience) : null,
-      pay: dto.pay ? JSON.stringify(dto.pay) : null,
-      name: dto.name.trim(),
-      date,
-      type: dto.type || 'PUBLIC',
-      country: dto.country?.trim() || null,
-      description: dto.description?.trim() || null,
-    };
-  }
-
-  private present<T extends { audience: string | null; pay: string | null }>(holiday: T) {
-    return {
-      ...holiday,
-      audience: holiday.audience ? JSON.parse(holiday.audience) : null,
-      pay: holiday.pay ? JSON.parse(holiday.pay) : null,
-    };
-  }
-
-  async findAll(organizationId: string, year: number) {
-    await this.assertOrg(organizationId);
-    const rows = await this.prisma.holiday.findMany({
-      where: { organization_id: organizationId, date: this.yearRange(year) },
-      orderBy: { date: 'asc' },
+    const rows = (await this.live(companyId)).flatMap((h) => {
+      const when = occurrence(h, year);
+      return when ? [{ h, when }] : [];
     });
-    return rows.map((h) => this.present(h));
-  }
-
-  async create(organizationId: string, dto: CreateHolidayDto) {
-    await this.assertOrg(organizationId);
-    const created = await this.prisma.holiday.create({
-      data: { organization_id: organizationId, ...this.data(dto) },
-    });
-    return this.present(created);
-  }
-
-  async update(organizationId: string, id: string, dto: CreateHolidayDto) {
-    const existing = await this.prisma.holiday.findFirst({ where: { id, organization_id: organizationId } });
-    if (!existing) throw new NotFoundException('Holiday not found');
-    // The form does not send a type, so an edit keeps the type the holiday already has.
-    const updated = await this.prisma.holiday.update({
-      where: { id },
-      data: { ...this.data(dto), type: dto.type || existing.type },
-    });
-    return this.present(updated);
-  }
-
-  async remove(organizationId: string, id: string) {
-    const existing = await this.prisma.holiday.findFirst({ where: { id, organization_id: organizationId } });
-    if (!existing) throw new NotFoundException('Holiday not found');
-    await this.prisma.holiday.delete({ where: { id } });
-    return { success: true };
+    const names = await this.targetNames(rows.flatMap((r) => r.h.targets));
+    return rows
+      .sort((a, b) => a.when.start.localeCompare(b.when.start) || a.h.name.localeCompare(b.h.name))
+      .map(({ h, when }) => ({
+        id: h.id,
+        name: h.name,
+        start_date: when.start,
+        end_date: when.end,
+        // The date it was first entered, which is what an edit changes.
+        first_date: toDay(h.start_date),
+        repeats_yearly: h.repeats_yearly,
+        source: h.source,
+        country_code: h.country_code,
+        targets: h.targets.map((t) => ({ type: t.type, target_id: t.target_id, name: names.get(t.target_id) ?? 'Removed' })),
+      }));
   }
 
   /**
-   * Copies last year's holidays into another year. Each date keeps its month and day,
-   * so "New Year's Day" lands on January 1 of the new year. Holidays already present
-   * in the target year (same name and date) are skipped.
+   * Adds holidays in one go (single, by country and import all use this). One that is already
+   * there with the same name, date and people is skipped, so repeating an import adds nothing.
    */
-  async copyYear(organizationId: string, dto: CopyHolidaysDto) {
-    await this.assertOrg(organizationId);
-    if (dto.from_year === dto.to_year) {
-      throw new BadRequestException('Choose a different year to copy into');
-    }
+  async add(dto: AddHolidaysDto, userId?: string) {
+    dto.holidays.forEach((h) => this.validate(h));
+    await this.checkTargets(dto.company_id, dto.holidays.flatMap((h) => h.targets ?? []));
 
-    const source = await this.prisma.holiday.findMany({
-      where: { organization_id: organizationId, date: this.yearRange(dto.from_year) },
-      orderBy: { date: 'asc' },
-    });
-    if (source.length === 0) {
-      throw new BadRequestException(`No holidays found for ${dto.from_year}`);
-    }
-
-    const target = await this.prisma.holiday.findMany({
-      where: { organization_id: organizationId, date: this.yearRange(dto.to_year) },
-    });
-    const taken = new Set(target.map((h) => `${h.name}|${h.date.toISOString()}`));
-
-    const rows = source.flatMap((h) => {
-      const month = h.date.getUTCMonth();
-      // Clamp 29 February (or any day missing in the target month) to the month's last day.
-      const lastDay = new Date(Date.UTC(dto.to_year, month + 1, 0)).getUTCDate();
-      const day = Math.min(h.date.getUTCDate(), lastDay);
-      const date = new Date(Date.UTC(dto.to_year, month, day));
-      if (taken.has(`${h.name}|${date.toISOString()}`)) return [];
-      return [{
-        organization_id: organizationId,
-        name: h.name,
-        date,
-        type: h.type,
-        country: h.country,
-        description: h.description,
-        end_date: h.end_date ? new Date(date.getTime() + (h.end_date.getTime() - h.date.getTime())) : null,
-        hidden: h.hidden,
-        audience: h.audience,
-        pay: h.pay,
-      }];
+    const existing = await this.live(dto.company_id);
+    const added = new Set<string>();
+    const fresh = dto.holidays.filter((h) => {
+      const year = Number(h.start_date.slice(0, 4));
+      const name = h.name.trim().toLowerCase();
+      const targets = targetKey(h.targets ?? []);
+      const country = h.country_code ?? '';
+      const key = `${name}|${h.start_date}|${country}|${targets}`;
+      if (added.has(key)) return false;
+      added.add(key);
+      return !existing.some(
+        (e) =>
+          e.name.toLowerCase() === name &&
+          (e.country_code ?? '') === country &&
+          occurrence(e, year)?.start === h.start_date &&
+          targetKey(e.targets) === targets,
+      );
     });
 
-    if (rows.length) {
-      await this.prisma.holiday.createMany({ data: rows });
+    await this.prisma.$transaction(
+      fresh.map((h) =>
+        this.prisma.holiday.create({
+          data: {
+            company_id: dto.company_id,
+            ...this.fields(h),
+            source: h.source ?? 'custom',
+            country_code: h.country_code ?? null,
+            created_by: userId ?? null,
+            targets: { create: this.unique(h.targets) },
+          },
+        }),
+      ),
+    );
+    if (fresh.length) await this.changed(dto.company_id);
+    return { added: fresh.length, skipped: dto.holidays.length - fresh.length };
+  }
+
+  async update(id: string, dto: HolidayDto) {
+    const row = await this.find(id);
+    this.validate(dto);
+    await this.checkTargets(row.company_id, dto.targets ?? []);
+    await this.prisma.holiday.update({
+      where: { id },
+      data: { ...this.fields(dto), targets: { deleteMany: {}, create: this.unique(dto.targets) } },
+    });
+    await this.changed(row.company_id);
+    return { id };
+  }
+
+  async remove(id: string) {
+    const row = await this.find(id);
+    await this.prisma.holiday.update({ where: { id }, data: { removed_at: new Date() } });
+    await this.changed(row.company_id);
+    return { id };
+  }
+
+  /**
+   * For Time & Attendance: which holiday, if any, each of these people has on the day, and the
+   * day's holidays as a whole. Read only.
+   */
+  async forDay(companyId: string, day: string, people: Person[]) {
+    return (await this.forDays(companyId, [day], people))[0];
+  }
+
+  /** The same for several days, reading the holidays once. */
+  async forDays(companyId: string, days: string[], people: Person[]) {
+    const all = await this.live(companyId);
+    const locations = await this.targetNames(all.flatMap((h) => h.targets.filter((t) => t.type === 'location')));
+    return days.map((day) => {
+      const holidays = all.filter((h) => {
+        const when = occurrence(h, Number(day.slice(0, 4)));
+        return !!when && when.start <= day && day <= when.end;
+      });
+      return new Map(
+        people.map((p) => [p.id, holidays.find((h) => appliesTo(h.targets, p, locations))?.name ?? null] as const),
+      );
+    });
+  }
+
+  private async find(id: string) {
+    const row = await this.prisma.holiday.findFirst({ where: { id, removed_at: null } });
+    if (!row) throw new NotFoundException('Holiday not found');
+    return row;
+  }
+
+  private fields(h: HolidayDto) {
+    return {
+      name: h.name.trim(),
+      start_date: fromDay(h.start_date),
+      end_date: fromDay(h.end_date),
+      repeats_yearly: !!h.repeats_yearly,
+    };
+  }
+
+  private unique(targets: HolidayTargetDto[] = []) {
+    return [...new Map(targets.map((t) => [`${t.type}:${t.target_id}`, { type: t.type, target_id: t.target_id }])).values()];
+  }
+
+  private validate(h: HolidayDto) {
+    if (!h.name.trim()) throw new BadRequestException('Enter a holiday name');
+    if (!isDay(h.start_date) || !isDay(h.end_date)) throw new BadRequestException(`${h.name}: that date does not exist`);
+    if (h.end_date < h.start_date) throw new BadRequestException(`${h.name}: the last day is before the first`);
+    const days = (fromDay(h.end_date).getTime() - fromDay(h.start_date).getTime()) / 86_400_000 + 1;
+    if (days > MAX_DAYS) throw new BadRequestException(`${h.name}: a holiday can be at most ${MAX_DAYS} days`);
+    if (h.repeats_yearly && days > 1) throw new BadRequestException(`${h.name}: only a one-day holiday can repeat every year`);
+  }
+
+  /** Every chosen location, department and employee must belong to the holiday's company. */
+  private async checkTargets(companyId: string, targets: HolidayTargetDto[]) {
+    const ids = (type: string) => [...new Set(targets.filter((t) => t.type === type).map((t) => t.target_id))];
+    const where = (list: string[]) => ({ where: { company_id: companyId, id: { in: list } } });
+    const [locations, departments, employees] = [ids('location'), ids('department'), ids('employee')];
+    const [a, b, c] = await Promise.all([
+      locations.length ? this.prisma.location.count(where(locations)) : 0,
+      departments.length ? this.prisma.department.count(where(departments)) : 0,
+      employees.length ? this.prisma.employee.count(where(employees)) : 0,
+    ]);
+    if (a !== locations.length || b !== departments.length || c !== employees.length) {
+      throw new BadRequestException('A chosen location, department or employee is not part of this company');
     }
-    return { created: rows.length, skipped: source.length - rows.length };
+  }
+
+  private async targetNames(targets: { type: string; target_id: string }[]) {
+    const ids = (type: string) => [...new Set(targets.filter((t) => t.type === type).map((t) => t.target_id))];
+    const [locations, departments, employees] = await Promise.all([
+      this.prisma.location.findMany({ where: { id: { in: ids('location') } }, select: { id: true, name: true } }),
+      this.prisma.department.findMany({ where: { id: { in: ids('department') } }, select: { id: true, name: true } }),
+      this.prisma.employee.findMany({ where: { id: { in: ids('employee') } }, select: { id: true, first_name: true, last_name: true } }),
+    ]);
+    return new Map<string, string>([
+      ...locations.map((l) => [l.id, l.name] as const),
+      ...departments.map((d) => [d.id, d.name] as const),
+      ...employees.map((e) => [e.id, `${e.first_name} ${e.last_name}`] as const),
+    ]);
   }
 }

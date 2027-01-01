@@ -1,46 +1,33 @@
-import { BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { Access } from '@/common/auth/decorators';
+import { Access, CurrentUser } from '@/common/auth/decorators';
+import { AddHolidaysDto, HolidayDto } from './dto';
 import { HolidayService } from './holiday.service';
-import { CopyHolidaysDto, CreateHolidayDto, UpdateHolidayDto } from './dto/holiday.dto';
 
 @ApiTags('Holidays')
 @ApiBearerAuth()
-@Access('ORGANIZATION')
-@Controller('organizations/:organizationId/holidays')
+@Access('HOLIDAYS')
+@Controller('holidays')
 export class HolidayController {
   constructor(private readonly service: HolidayService) {}
 
   @Get()
-  findAll(@Param('organizationId') organizationId: string, @Query('year') year: string) {
-    const y = Number(year);
-    if (!Number.isInteger(y) || y < 1900 || y > 2999) {
-      throw new BadRequestException('year must be a valid 4-digit year');
-    }
-    return this.service.findAll(organizationId, y);
+  list(@Query('companyId') companyId: string, @Query('year') year: string) {
+    return this.service.list(companyId, Number(year));
   }
 
   @Post()
-  create(@Param('organizationId') organizationId: string, @Body() dto: CreateHolidayDto) {
-    return this.service.create(organizationId, dto);
-  }
-
-  @Post('copy')
-  copyYear(@Param('organizationId') organizationId: string, @Body() dto: CopyHolidaysDto) {
-    return this.service.copyYear(organizationId, dto);
+  add(@Body() dto: AddHolidaysDto, @CurrentUser() user: { id: string }) {
+    return this.service.add(dto, user?.id);
   }
 
   @Patch(':id')
-  update(
-    @Param('organizationId') organizationId: string,
-    @Param('id') id: string,
-    @Body() dto: UpdateHolidayDto,
-  ) {
-    return this.service.update(organizationId, id, dto);
+  update(@Param('id') id: string, @Body() dto: HolidayDto) {
+    return this.service.update(id, dto);
   }
 
   @Delete(':id')
-  remove(@Param('organizationId') organizationId: string, @Param('id') id: string) {
-    return this.service.remove(organizationId, id);
+  remove(@Param('id') id: string) {
+    return this.service.remove(id);
   }
 }

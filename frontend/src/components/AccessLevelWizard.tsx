@@ -141,8 +141,6 @@ export default function AccessLevelWizard({ type: newType, levelId }: { type?: L
   const [loaded, setLoaded] = useState(!editing);
   const [saving, setSaving] = useState(false);
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const qs = searchParams.get('embedded') === 'true' ? '?embedded=true' : '';
   const title = levelTitle(type);
   const text = TYPE_TEXT[type];
 
@@ -209,7 +207,7 @@ export default function AccessLevelWizard({ type: newType, levelId }: { type?: L
     });
 
   const back = () =>
-    router.push(editing ? `/settings/access-level?level=${levelId}${qs ? '&embedded=true' : ''}` : `/settings/access-level${qs}`);
+    router.push(editing ? `/settings/access-level?level=${levelId}` : '/settings/access-level');
 
   const save = async () => {
     const saved: Record<string, Access> = {};
@@ -230,14 +228,14 @@ export default function AccessLevelWizard({ type: newType, levelId }: { type?: L
     }
     showToast(`Access level "${values.name}" ${editing ? 'updated' : 'created'}`, 'success');
     // Open the level's own page.
-    router.push(`/settings/access-level?level=${id}${qs ? '&embedded=true' : ''}`);
+    router.push(`/settings/access-level?level=${id}`);
   };
 
   if (missing) {
     return (
       <div className="space-y-3 text-sm text-gray-600">
         <p>This access level no longer exists.</p>
-        <Link href={`/settings/access-level${qs}`} className="header-text hover:underline">
+        <Link href="/settings/access-level" className="header-text hover:underline">
           Back to Access Levels
         </Link>
       </div>
@@ -246,7 +244,7 @@ export default function AccessLevelWizard({ type: newType, levelId }: { type?: L
 
   return (
     <div className="space-y-4">
-      <Link href={`/settings/access-level${qs}`} className="inline-flex items-center gap-1 text-sm text-gray-600 hover:text-gray-900">
+      <Link href="/settings/access-level" className="inline-flex items-center gap-1 text-sm text-gray-600 hover:text-gray-900">
         <span>‹</span> Access Levels
       </Link>
 

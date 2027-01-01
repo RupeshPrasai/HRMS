@@ -59,7 +59,7 @@ function ChartNode({ company, depth, orgId, onDelete, onAddChild, onEdit }: Node
 
         <div className="absolute top-1 right-1 flex gap-1 opacity-0 group-hover:opacity-100 transition">
           <Link
-            href={`/hr/organization/${orgId}/company/${company.id}?embedded=true`}
+            href={`/hr/organization/${orgId}/company/${company.id}`}
             className="w-6 h-6 flex items-center justify-center rounded bg-white/90 hover:bg-white text-xs shadow"
             title="View company"
           >

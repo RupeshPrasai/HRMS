@@ -1,0 +1,2 @@
+# Prisma records a checksum of each migration, so its line endings must be the same everywhere.
+backend/prisma/migrations/** text eol=lf

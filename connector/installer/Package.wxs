@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Unsigned installer for the HRMS Connector. Build with ..\build-installer.ps1. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package Name="PeopleOS Connector" Manufacturer="PeopleOS" Version="$(Version)"
+           UpgradeCode="6b0c9f0e-1a53-4d3e-9a57-7b1f4a2c8d11" Scope="perMachine">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of PeopleOS Connector is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="PeopleOS Connector" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="MenuFolder" Name="PeopleOS" />
+    </StandardDirectory>
+    <StandardDirectory Id="DesktopFolder" />
+    <Icon Id="AppIcon" SourceFile="$(IconFile)" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+
+    <!-- Closes an open window so an upgrade or uninstall can replace the file. -->
+    <util:CloseApplication Target="PeopleOSConnector.exe" CloseMessage="yes" TerminateProcess="0" RebootPrompt="no" />
+
+    <!-- Opens the window when installation finishes, as the person installing and not as administrator. Silent installs skip it. -->
+    <!-- Versions up to 1.2.0 hide instead of closing when asked, which leaves setup waiting. Close them first. -->
+    <CustomAction Id="CloseRunningApp" Directory="System64Folder" ExeCommand="&quot;[System64Folder]taskkill.exe&quot; /F /IM PeopleOSConnector.exe"
+                  Execute="immediate" Impersonate="yes" Return="ignore" />
+    <CustomAction Id="LaunchApp" FileRef="ServiceExe" ExeCommand="--installed" Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
+    <InstallExecuteSequence>
+      <Custom Action="CloseRunningApp" Before="InstallValidate" Condition="WIX_UPGRADE_DETECTED OR Installed" />
+      <Custom Action="LaunchApp" After="InstallFinalize" Condition="(NOT REMOVE) AND UILevel &gt; 2" />
+    </InstallExecuteSequence>
+
+    <!-- Wizard pages are in Ui.wxs. An upgrade starts from the folder and shortcut choice used last time. -->
+    <UIRef Id="ConnectorUI" />
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
+    <Property Id="INSTALLFOLDER" Secure="yes">
+      <RegistrySearch Id="FindFolder" Root="HKLM" Key="SOFTWARE\PeopleOS\Connector" Name="InstallFolder" Type="raw" Bitness="always64" />
+    </Property>
+    <Property Id="PREVIOUSSHORTCUT" Secure="yes">
+      <RegistrySearch Id="FindShortcut" Root="HKLM" Key="SOFTWARE\PeopleOS\Connector" Name="DesktopShortcut" Type="raw" Bitness="always64" />
+    </Property>
+    <Property Id="DESKTOPSHORTCUT" Secure="yes" />
+    <!-- Ticked by default. Set here and not as a default value, so that unticking the box is respected. -->
+    <SetProperty Action="ShortcutDefaultUI" Id="DESKTOPSHORTCUT" Value="1" After="AppSearch" Sequence="ui"
+                 Condition="NOT Installed AND NOT PREVIOUSSHORTCUT = &quot;0&quot;" />
+    <SetProperty Action="ShortcutDefaultSilent" Id="DESKTOPSHORTCUT" Value="1" After="AppSearch" Sequence="execute"
+                 Condition="UILevel &lt; 3 AND NOT Installed AND NOT PREVIOUSSHORTCUT = &quot;0&quot;" />
+
+    <StandardDirectory Id="System64Folder" />
+
+    <Feature Id="Main">
+      <Component Directory="INSTALLFOLDER">
+        <File Id="ServiceExe" Source="$(PublishDir)\PeopleOSConnector.exe" KeyPath="yes">
+          <Shortcut Id="MenuShortcut" Directory="MenuFolder" Name="PeopleOS Connector" Icon="AppIcon" Advertise="yes" />
+          <PermissionEx Sddl="D:PAI(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;BU)" />
+        </File>
+        <ServiceInstall Name="HRMSConnector" DisplayName="PeopleOS Connector" Arguments="--service" Type="ownProcess" Start="auto"
+                        ErrorControl="normal" Account="NT AUTHORITY\LocalService"
+                        Description="Reads attendance devices on this network and reports to PeopleOS.">
+          <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart"
+                              ThirdFailureActionType="restart" RestartServiceDelayInSeconds="60" ResetPeriodInDays="1" />
+        </ServiceInstall>
+        <ServiceControl Id="Service" Name="HRMSConnector" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+        <RemoveFolder Id="RemoveMenuFolder" Directory="MenuFolder" On="uninstall" />
+      </Component>
+      <Component Directory="INSTALLFOLDER">
+        <File Source="$(PublishDir)\appsettings.json">
+          <PermissionEx Sddl="D:PAI(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;BU)" />
+        </File>
+        <RegistryValue Root="HKLM" Key="SOFTWARE\PeopleOS\Connector" Name="InstallFolder" Type="string" Value="[INSTALLFOLDER]" />
+      </Component>
+      <Component Id="DesktopShortcutOn" Guid="8f2d6a51-3c94-4b0e-9d15-2a7c5e81f4b3" Directory="INSTALLFOLDER" Condition="DESKTOPSHORTCUT = &quot;1&quot;">
+        <RegistryValue Root="HKLM" Key="SOFTWARE\PeopleOS\Connector" Name="DesktopShortcut" Type="string" Value="1" KeyPath="yes" />
+        <Shortcut Id="DesktopShortcut" Directory="DesktopFolder" Name="PeopleOS Connector" Icon="AppIcon"
+                  Target="[#ServiceExe]" WorkingDirectory="INSTALLFOLDER" />
+      </Component>
+      <Component Id="DesktopShortcutOff" Guid="c47a91e2-6b08-4f7d-a3c9-5e10d8b2769a" Directory="INSTALLFOLDER" Condition="NOT DESKTOPSHORTCUT = &quot;1&quot;">
+        <RegistryValue Root="HKLM" Key="SOFTWARE\PeopleOS\Connector" Name="DesktopShortcut" Type="string" Value="0" KeyPath="yes" />
+      </Component>
+      <!-- Shows the tray icon when someone signs in. -->
+      <Component Directory="INSTALLFOLDER">
+        <RegistryValue Root="HKLM" Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Run" Name="PeopleOS Connector"
+                       Type="string" KeyPath="yes" Value="&quot;[#ServiceExe]&quot; --tray" />
+      </Component>
+      <!-- Lets the service write to the Windows Application event log under its own name. -->
+      <Component Directory="INSTALLFOLDER">
+        <RegistryKey Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\EventLog\Application\PeopleOSConnector">
+          <RegistryValue Name="EventMessageFile" Type="string" KeyPath="yes"
+                         Value="C:\Windows\Microsoft.NET\Framework64\v4.0.30319\EventLogMessages.dll" />
+          <RegistryValue Name="TypesSupported" Type="integer" Value="7" />
+        </RegistryKey>
+      </Component>
+    </Feature>
+  </Package>
+</Wix>

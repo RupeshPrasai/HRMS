@@ -1,5 +1,6 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { FormEvent, ReactNode, useState } from 'react';
 import { apiClient, getErrorMessage } from '@/lib/api';
 import ManageAccessModal from '@/components/ManageAccessModal';
@@ -45,16 +46,14 @@ function Dialog({ title, onClose, children }: { title: string; onClose: () => vo
 }
 
 export default function MemberActions({ employeeId, name, jobTitle, current, levels, onUpdateAccess, notify }: Props) {
+  const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
   const [dialog, setDialog] = useState<'level' | 'password' | null>(null);
   const [userId, setUserId] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
 
-  // The page can be inside the Setup screen's iframe, so navigate the whole window.
-  const view = () => {
-    window.top!.location.href = `/hr/people/employees/${employeeId}`;
-  };
+  const view = () => router.push(`/hr/people/employees/${employeeId}`);
 
   const openPassword = async () => {
     setMenuOpen(false);

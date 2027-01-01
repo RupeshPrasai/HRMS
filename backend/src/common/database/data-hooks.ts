@@ -1,5 +1,7 @@
 import { ForbiddenException, Logger } from '@nestjs/common';
 import type { Prisma, PrismaClient } from '@prisma/client';
+import { invalidate } from '../cache/cache';
+import { ROUTINE_KEYS, tagsForWrite } from '../cache/invalidation';
 import type { AccessScope } from '../auth/access-scope';
 import { AuditEntry, RequestStore, requestContext } from '../request-context';
 
@@ -94,6 +96,30 @@ const RULES: Partial<Record<Prisma.ModelName, ModelRule>> = {
   EmergencyContact: employeeChild,
   FamilyMember: employeeChild,
   EmployeeAssignment: employeeChild,
+  // Attendance: device data belongs to one company; enrollments follow the employee they belong to.
+  Holiday: companyOwned,
+  BreakPolicy: companyOwned,
+  ShiftTemplate: companyOwned,
+  RotationPattern: companyOwned,
+  ShiftAssignment: companyOwned,
+  ScheduledShift: {
+    read: employeeChild.read,
+    write: employeeChild.write,
+    check: (s, data, isCreate) => companyOwned.check!(s, data, isCreate) && employeeChild.check!(s, data, isCreate),
+  },
+  AttendanceDevice: companyOwned,
+  AttendancePunch: companyOwned,
+  AttendancePunchChange: companyOwned,
+  AttendanceLeave: companyOwned,
+  AttendancePolicy: companyOwned,
+  DeviceSyncLog: companyOwned,
+  LocalConnector: companyOwned,
+  ConnectorEnrollmentToken: companyOwned,
+  AttendanceEnrollment: {
+    read: employeeChild.read,
+    write: employeeChild.write,
+    check: (s, data, isCreate) => companyOwned.check!(s, data, isCreate) && employeeChild.check!(s, data, isCreate),
+  },
 };
 
 const READS = ['findUnique', 'findUniqueOrThrow', 'findFirst', 'findFirstOrThrow', 'findMany', 'count', 'aggregate', 'groupBy'];
@@ -131,8 +157,9 @@ function applyScope(params: Prisma.MiddlewareParams, scope: AccessScope) {
 
 const AUDITED_ACTIONS = ['create', 'createMany', 'update', 'updateMany', 'upsert', 'delete', 'deleteMany'];
 // Tokens are secrets; the two join tables are recorded through their parent's update.
-const NOT_AUDITED = ['AuditLog', 'RefreshToken', 'PasswordResetToken', 'FiscalYearMonth', 'JobProfileSkill'];
-const SECRET_KEYS = ['password_hash', 'token_hash'];
+// Raw device imports are recorded in DeviceSyncLog, not punch by punch.
+const NOT_AUDITED = ['AttendancePunch', 'DeviceSyncLog', 'ScheduledShift', 'AuditLog', 'RefreshToken', 'PasswordResetToken', 'FiscalYearMonth', 'JobProfileSkill'];
+const SECRET_KEYS = ['password_hash', 'token_hash', 'credential_hash'];
 /** A login stamping last_login is not a change anyone needs to review. */
 const IGNORED_ONLY_KEYS = ['last_login'];
 
@@ -163,6 +190,19 @@ export async function saveAudit(client: PrismaClient, store: RequestStore | unde
 }
 
 export function registerDataHooks(client: PrismaClient) {
+  // Cache invalidation, after the write has reached the database. Inside a transaction the change
+  // is not visible to others yet, so it waits until the request has finished (see http.ts).
+  client.$use(async (params, next) => {
+    const result = await next(params);
+    const tags = tagsForWrite(params.model, params.action, params.args?.data);
+    const store = requestContext.getStore();
+    if (tags.length) {
+      if (params.runInTransaction && store) tags.forEach((tag) => (store.pendingCache ??= new Set()).add(tag));
+      else await invalidate(tags);
+    }
+    return result;
+  });
+
   client.$use(async (params, next) => {
     const store = requestContext.getStore();
     if (params.model && store?.scope) applyScope(params, store.scope);
@@ -170,7 +210,7 @@ export function registerDataHooks(client: PrismaClient) {
     const { model, action, args } = params;
     if (!model || !AUDITED_ACTIONS.includes(action) || NOT_AUDITED.includes(model)) return next(params);
     const data = action === 'upsert' ? args?.update : args?.data;
-    if (data && Object.keys(data).every((k) => IGNORED_ONLY_KEYS.includes(k))) return next(params);
+    if (data && Object.keys(data).every((k) => IGNORED_ONLY_KEYS.includes(k) || !!ROUTINE_KEYS[model]?.includes(k))) return next(params);
 
     // Read what is about to change, using the same (already scoped) filter.
     let before: any[] = [];

@@ -46,3 +46,14 @@ backend/uploads/
 # Next.js build output and TypeScript build cache
 frontend/.next/
 frontend/tsconfig.tsbuildinfo
+
+# Design docs kept out of the repository
+docs/time-attendance/
+docs/holidays/
+
+# .NET connector build output
+connector/**/bin/
+connector/**/obj/
+
+# Built connector installers
+backend/releases/

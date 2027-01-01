@@ -172,27 +172,6 @@ class ApiClient {
     return this.client.delete(`/organizations/${id}`);
   }
 
-  // Holidays
-  async getHolidays(organizationId: string, year: number) {
-    return this.client.get(`/organizations/${organizationId}/holidays`, { params: { year } });
-  }
-
-  async createHoliday(organizationId: string, data: any) {
-    return this.client.post(`/organizations/${organizationId}/holidays`, data);
-  }
-
-  async updateHoliday(organizationId: string, id: string, data: any) {
-    return this.client.patch(`/organizations/${organizationId}/holidays/${id}`, data);
-  }
-
-  async deleteHoliday(organizationId: string, id: string) {
-    return this.client.delete(`/organizations/${organizationId}/holidays/${id}`);
-  }
-
-  async copyHolidays(organizationId: string, fromYear: number, toYear: number) {
-    return this.client.post(`/organizations/${organizationId}/holidays/copy`, { from_year: fromYear, to_year: toYear });
-  }
-
   // Fiscal years
   async getFiscalYears(organizationId: string) {
     return this.client.get(`/organizations/${organizationId}/fiscal-years`);
@@ -362,6 +341,196 @@ class ApiClient {
 
   async getCompanyHierarchy(companyId: string) {
     return this.client.get(`/organizations/*/companies/${companyId}/hierarchy`);
+  }
+
+  // Time & Attendance: devices, connectors (backend/src/modules/attendance)
+  async getAttendanceDevices(companyId?: string) {
+    return this.client.get('/attendance/devices', { params: companyId ? { companyId } : undefined });
+  }
+
+  async createAttendanceDevice(data: any) {
+    return this.client.post('/attendance/devices', data);
+  }
+
+  async updateAttendanceDevice(id: string, data: any) {
+    return this.client.patch(`/attendance/devices/${id}`, data);
+  }
+
+  async getAttendancePolicies(companyId: string) {
+    return this.client.get('/attendance/policy', { params: { companyId } });
+  }
+
+  async saveAttendancePolicy(data: object) {
+    return this.client.put('/attendance/policy', data);
+  }
+
+  async removeAttendancePolicy(id: string, companyId: string) {
+    return this.client.delete(`/attendance/policy/${id}`, { params: { companyId } });
+  }
+
+  async getBreakPolicies(companyId: string) {
+    return this.client.get('/attendance/break-policies', { params: { companyId } });
+  }
+
+  async createBreakPolicy(data: object) {
+    return this.client.post('/attendance/break-policies', data);
+  }
+
+  async updateBreakPolicy(id: string, data: object) {
+    return this.client.patch(`/attendance/break-policies/${id}`, data);
+  }
+
+  async removeBreakPolicy(id: string) {
+    return this.client.delete(`/attendance/break-policies/${id}`);
+  }
+
+  async getShiftTemplates(companyId: string) {
+    return this.client.get('/attendance/shift-templates', { params: { companyId } });
+  }
+
+  async checkShiftTemplate(data: object) {
+    return this.client.post('/attendance/shift-templates/check', data);
+  }
+
+  async createShiftTemplate(data: object) {
+    return this.client.post('/attendance/shift-templates', data);
+  }
+
+  async updateShiftTemplate(id: string, data: object) {
+    return this.client.patch(`/attendance/shift-templates/${id}`, data);
+  }
+
+  async setShiftTemplateActive(id: string, isActive: boolean) {
+    return this.client.patch(`/attendance/shift-templates/${id}/status`, { is_active: isActive });
+  }
+
+  async removeShiftTemplate(id: string) {
+    return this.client.delete(`/attendance/shift-templates/${id}`);
+  }
+
+  async getRotations(companyId: string) {
+    return this.client.get('/attendance/rotations', { params: { companyId } });
+  }
+
+  async createRotation(data: object) {
+    return this.client.post('/attendance/rotations', data);
+  }
+
+  async updateRotation(id: string, data: object) {
+    return this.client.patch(`/attendance/rotations/${id}`, data);
+  }
+
+  async setRotationActive(id: string, isActive: boolean) {
+    return this.client.patch(`/attendance/rotations/${id}/status`, { is_active: isActive });
+  }
+
+  async getShiftAssignments(companyId: string) {
+    return this.client.get('/attendance/shift-assignments', { params: { companyId } });
+  }
+
+  async getShiftTargets(companyId: string) {
+    return this.client.get('/attendance/shift-assignments/targets', { params: { companyId } });
+  }
+
+  async createShiftAssignment(data: object) {
+    return this.client.post('/attendance/shift-assignments', data);
+  }
+
+  async updateShiftAssignment(id: string, data: object) {
+    return this.client.patch(`/attendance/shift-assignments/${id}`, data);
+  }
+
+  async setScheduleDays(data: object) {
+    return this.client.post('/attendance/schedule/days', data);
+  }
+
+  async removeShiftAssignment(id: string) {
+    return this.client.delete(`/attendance/shift-assignments/${id}`);
+  }
+
+  async getSchedule(companyId: string, from: string, days: number) {
+    return this.client.get('/attendance/schedule', { params: { companyId, from, days } });
+  }
+
+  async getHolidays(companyId: string, year: number) {
+    return this.client.get('/holidays', { params: { companyId, year } });
+  }
+
+  async addHolidays(companyId: string, holidays: object[]) {
+    // The API takes 200 at a time; several countries can be more than that.
+    const total = { added: 0, skipped: 0 };
+    for (let i = 0; i < holidays.length; i += 200) {
+      const { data } = await this.client.post('/holidays', { company_id: companyId, holidays: holidays.slice(i, i + 200) });
+      total.added += data.added;
+      total.skipped += data.skipped;
+    }
+    return { data: total };
+  }
+
+  async updateHoliday(id: string, data: object) {
+    // Target names are for display; the API takes type and id.
+    const { targets, ...rest } = data as { targets?: { type: string; target_id: string }[] };
+    return this.client.patch(`/holidays/${id}`, { ...rest, targets: targets?.map(({ type, target_id }) => ({ type, target_id })) });
+  }
+
+  async removeHoliday(id: string) {
+    return this.client.delete(`/holidays/${id}`);
+  }
+
+  async getAttendanceDay(companyId: string, date: string) {
+    return this.client.get('/attendance/daily', { params: { companyId, date } });
+  }
+
+  async getAttendanceMonth(companyId: string, from: string, to: string) {
+    return this.client.get('/attendance/daily/month', { params: { companyId, from, to } });
+  }
+
+  async markLeave(data: object) {
+    return this.client.post('/attendance/daily/leave', data);
+  }
+
+  async removeLeave(id: string, companyId: string) {
+    return this.client.delete(`/attendance/daily/leave/${id}`, { params: { companyId } });
+  }
+
+  async addPunch(data: object) {
+    return this.client.post('/attendance/daily/punches', data);
+  }
+
+  async changePunch(id: string, data: object) {
+    return this.client.patch(`/attendance/daily/punches/${id}`, data);
+  }
+
+  async getEnrollmentOverview(companyId: string) {
+    return this.client.get('/attendance/enrollments/overview', { params: { companyId } });
+  }
+
+  async createEnrollment(data: { employee_id: string; device_pin: string; start_date: string }) {
+    return this.client.post('/attendance/enrollments', data);
+  }
+
+  async removeEnrollment(id: string) {
+    return this.client.delete(`/attendance/enrollments/${id}`);
+  }
+
+  async getConnectorReleases() {
+    return this.client.get('/attendance/connectors/releases');
+  }
+
+  async downloadConnector(version: string) {
+    return this.client.get(`/attendance/connectors/releases/${encodeURIComponent(version)}/download`, { responseType: 'blob' });
+  }
+
+  async getConnectors(companyId?: string) {
+    return this.client.get('/attendance/connectors', { params: companyId ? { companyId } : undefined });
+  }
+
+  async createConnectorToken(data: { company_id: string; location_id?: string }) {
+    return this.client.post('/attendance/connectors/tokens', data);
+  }
+
+  async revokeConnector(id: string) {
+    return this.client.post(`/attendance/connectors/${id}/revoke`);
   }
 
   async getChildCompanies(parentCompanyId: string) {

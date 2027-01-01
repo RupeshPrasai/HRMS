@@ -1,5 +1,5 @@
 /** Modules that can be granted. Each controller names one with @Access(). */
-export const RESOURCES = ['ORGANIZATION', 'JOB', 'EMPLOYEE', 'USER'] as const;
+export const RESOURCES = ['ORGANIZATION', 'JOB', 'EMPLOYEE', 'USER', 'ATTENDANCE', 'HOLIDAYS'] as const;
 export type Resource = (typeof RESOURCES)[number];
 
 export const ACTIONS = ['READ', 'CREATE', 'UPDATE', 'DELETE'] as const;
@@ -20,21 +20,21 @@ export const DEFAULT_ROLES: Record<string, { description: string; permissions: s
   HR: {
     description: 'Manages people and structure of their own company',
     permissions: [
-      ...all('EMPLOYEE', 'JOB'),
+      ...all('EMPLOYEE', 'JOB', 'HOLIDAYS'),
       'ORGANIZATION:READ', 'ORGANIZATION:CREATE', 'ORGANIZATION:UPDATE',
       'USER:READ', 'USER:CREATE', 'USER:UPDATE',
     ],
   },
   Manager: {
     description: 'Sees their own reporting line',
-    permissions: read('ORGANIZATION', 'JOB', 'EMPLOYEE'),
+    permissions: read('ORGANIZATION', 'JOB', 'EMPLOYEE', 'HOLIDAYS'),
   },
   Payroll: {
     description: 'Reads employee records of their own company',
-    permissions: read('ORGANIZATION', 'JOB', 'EMPLOYEE'),
+    permissions: read('ORGANIZATION', 'JOB', 'EMPLOYEE', 'HOLIDAYS'),
   },
   Employee: {
     description: 'Sees their own record',
-    permissions: read('ORGANIZATION', 'JOB', 'EMPLOYEE'),
+    permissions: read('ORGANIZATION', 'JOB', 'EMPLOYEE', 'HOLIDAYS'),
   },
 };

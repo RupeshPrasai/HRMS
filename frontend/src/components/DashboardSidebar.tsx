@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { useChosenIcons } from '@/lib/stepIcons';
 import { useDirectorySettings } from '@/lib/directory';
+import { can, useAuthStore } from '@/stores/authStore';
 
 const ICON_PATHS: Record<string, string> = {
   home: 'M3 10.5L12 3l9 7.5V21h-6v-6H9v6H3z',
@@ -42,7 +43,7 @@ type NavItem =
   | { label: string; icon: string; href: string }
   | { label: string; icon: string; submenu: { label: string; href: string }[] };
 
-// Only People, Agents and Administration > Settings are shown for now.
+// Only People, Agents, Time & Attendance and Administration > Settings are shown for now.
 // Other menu items are hidden (not deleted); add them back here when their features are built.
 const NAV_ITEMS: NavItem[] = [
   {
@@ -60,6 +61,17 @@ const NAV_ITEMS: NavItem[] = [
       { label: 'Add Agent', href: '/agents/new' },
     ],
   },
+  {
+    label: 'Time & Attendance',
+    icon: 'clock',
+    submenu: [
+      { label: 'Daily attendance', href: '/hr/time-attendance/daily' },
+      { label: 'Monthly report', href: '/hr/time-attendance/monthly' },
+      { label: 'Shift templates', href: '/hr/time-attendance/templates' },
+      { label: 'Assign shifts', href: '/hr/time-attendance/assign' },
+      { label: 'Rotations', href: '/hr/time-attendance/rotations' },
+    ],
+  },
 ];
 
 export function DashboardSidebar() {
@@ -72,9 +84,13 @@ export function DashboardSidebar() {
       : item
   );
 
+  const user = useAuthStore((state) => state.user);
+  // Hiding the item is convenience only; the API enforces access.
+  const items = navItems.filter((item) => item.label !== 'Time & Attendance' || can(user, 'ATTENDANCE:READ'));
+
   // Which menu section a page belongs to. Only one section is open at a time.
   const sectionOf = (path: string) =>
-    path.startsWith('/hr/people') ? 'People' : path.startsWith('/agents') ? 'Agents' : path.startsWith('/admin/setup') || path.startsWith('/help') ? 'Administration' : null;
+    path.startsWith('/hr/people') ? 'People' : path.startsWith('/agents') ? 'Agents' : path.startsWith('/hr/time-attendance') ? 'Time & Attendance' : path.startsWith('/settings') || path.startsWith('/hr/organization/') || path.startsWith('/help') ? 'Administration' : null;
 
   const [openMenu, setOpenMenu] = useState<string | null>(() => sectionOf(pathname));
 
@@ -94,7 +110,7 @@ export function DashboardSidebar() {
       : 'text-[rgb(var(--h-fg)/0.8)] hover:bg-[rgb(var(--h-fg)/0.1)] hover:text-[rgb(var(--h-fg))]';
 
   return (
-    <aside className="app-sidebar fixed left-0 top-0 h-screen w-[232px] bg-gradient-to-b from-[rgb(var(--h-from))] to-[rgb(var(--h-to))] text-[rgb(var(--h-fg))] flex flex-col z-40">
+    <aside className="app-sidebar fixed left-0 top-0 h-screen w-[256px] bg-gradient-to-b from-[rgb(var(--h-from))] to-[rgb(var(--h-to))] text-[rgb(var(--h-fg))] flex flex-col z-40">
       <div className="flex items-center gap-3 px-6 h-[72px] border-b border-[rgb(var(--h-fg)/0.12)]">
         <div className="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center">
           <Icon name="chart" className="w-5 h-5 text-white" />
@@ -103,7 +119,7 @@ export function DashboardSidebar() {
       </div>
 
       <nav className="px-3 pt-5 space-y-1 flex-1 overflow-y-auto">
-        {navItems.map((item) => {
+        {items.map((item) => {
           const hasSubmenu = 'submenu' in item;
           const isExpanded = openMenu === item.label;
 
@@ -116,7 +132,7 @@ export function DashboardSidebar() {
                 >
                   <span className="flex items-center gap-3">
                     <MenuIcon label={item.label} name={item.icon} className="w-[18px] h-[18px]" />
-                    <span>{item.label}</span>
+                    <span className="whitespace-nowrap">{item.label}</span>
                   </span>
                   <Icon name={isExpanded ? 'chevronDown' : 'chevronRight'} className="w-4 h-4" />
                 </button>
@@ -142,7 +158,7 @@ export function DashboardSidebar() {
                 className={`flex items-center gap-3 h-11 px-4 rounded-xl text-[14px] font-medium transition ${tone(isActive(item.href))}`}
               >
                 <MenuIcon label={item.label} name={item.icon} className="w-[18px] h-[18px]" />
-                <span>{item.label}</span>
+                <span className="whitespace-nowrap">{item.label}</span>
               </div>
             </Link>
           );
@@ -161,9 +177,8 @@ export function DashboardSidebar() {
           </button>
           {(openMenu === 'Administration') && (
             <div className="mt-1 space-y-1 pl-6">
-              {/* Already on Settings the link changes nothing, so the page is told to go back to its start. */}
-              <Link href="/admin/setup" onClick={() => window.dispatchEvent(new Event('setup:home'))}>
-                <div className={`flex items-center gap-3 h-10 px-4 rounded-xl text-[13px] transition ${tone(isActive('/admin/setup'))}`}>
+              <Link href="/settings">
+                <div className={`flex items-center gap-3 h-10 px-4 rounded-xl text-[13px] transition ${tone(isActive('/settings') || pathname.startsWith('/hr/organization/'))}`}>
                   <MenuIcon label="Settings" name="settings" className="w-4 h-4" />
                   Settings
                 </div>

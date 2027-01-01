@@ -2,6 +2,8 @@
 const nextConfig = {
   reactStrictMode: true,
   swcMinify: true,
+  // The Docker image runs the self-contained server; local `next start` is unchanged.
+  output: process.env.BUILD_STANDALONE ? 'standalone' : undefined,
   images: {
     unoptimized: true,
   },

@@ -50,7 +50,7 @@ export default function PositionsPage() {
   const fetchPositions = async () => {
     try {
       setLoading(true);
-      const response = await apiClient.client.get('/positions');
+      const response = await apiClient['client'].get('/positions');
       setPositions(response.data);
     } catch (error) {
       console.error('Failed to fetch positions:', error);
@@ -63,7 +63,7 @@ export default function PositionsPage() {
     e.preventDefault();
     setSubmitting(true);
     try {
-      await apiClient.client.post('/positions', formData);
+      await apiClient['client'].post('/positions', formData);
       fetchPositions();
       setShowForm(false);
       setFormData({

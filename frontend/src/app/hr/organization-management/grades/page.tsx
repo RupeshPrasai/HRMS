@@ -47,7 +47,7 @@ export default function GradesPage() {
   const fetchGrades = async () => {
     try {
       setLoading(true);
-      const response = await apiClient.client.get('/grades');
+      const response = await apiClient['client'].get('/grades');
       setGrades(response.data);
     } catch (error) {
       console.error('Failed to fetch grades:', error);
@@ -59,7 +59,7 @@ export default function GradesPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await apiClient.client.post('/grades', formData);
+      await apiClient['client'].post('/grades', formData);
       fetchGrades();
       setShowForm(false);
       setFormData({
@@ -70,7 +70,7 @@ export default function GradesPage() {
         min_salary: '',
         max_salary: '',
         company_id: '',
-      });
+      } as typeof formData);
     } catch (error) {
       console.error('Failed to create grade:', error);
     }

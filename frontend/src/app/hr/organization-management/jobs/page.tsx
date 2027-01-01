@@ -52,7 +52,7 @@ export default function JobsPage() {
   const fetchJobs = async () => {
     try {
       setLoading(true);
-      const response = await apiClient.client.get('/jobs');
+      const response = await apiClient['client'].get('/jobs');
       setJobs(response.data);
     } catch (error) {
       console.error('Failed to fetch jobs:', error);
@@ -65,7 +65,7 @@ export default function JobsPage() {
     e.preventDefault();
     setSubmitting(true);
     try {
-      await apiClient.client.post('/jobs', formData);
+      await apiClient['client'].post('/jobs', formData);
       fetchJobs();
       setShowForm(false);
       setFormData({

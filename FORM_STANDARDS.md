@@ -338,6 +338,20 @@ confirm(
 - Cancel button: Gray, left side
 - Confirm button: Red, right side
 
+### Decision with Comment (Reject, isDangerous: false)
+Used when a decision must carry a reason that the other person sees, for example rejecting a correction or timesheet. The comment is entered in the same dialog as the decision, so there is no second step.
+
+- Title: "Reject [item]?" (for example, "Reject correction?")
+- Message: names the item and says the other person will see the comment
+- Field: a textarea labelled "Comment", marked required with `*`, using `areaClass` (`rounded-lg`), with a helper line that states the minimum length
+- Confirm button is disabled until the comment meets the minimum length. Confirm text is the verb (for example, "Reject"), in normal colours (indigo), not red. Red is for deletes only.
+- Cancel button: Gray, left side. Closing with Cancel or Escape discards the comment.
+- Validation errors show inline under the field, not as a second dialog.
+
+This needs an optional input on `ConfirmDialog`; the current component only confirms. Example mockup:
+
+![Reject dialog with comment](docs/time-attendance/mockups/png/A3b-reject-dialog.png)
+
 ---
 
 ## 6. Delete & Edit Actions

@@ -1,6 +1,7 @@
 'use client';
 
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useState } from 'react';
+import { useSetupFullWidth } from '@/components/SetupShell';
 import CategoryDialog from '@/components/CategoryDialog';
 import CategoryGlyph from '@/components/CategoryGlyph';
 import AccrualSetup from '@/components/AccrualSetup';
@@ -38,12 +39,8 @@ export default function NewPolicyWizard({ categories, categoryId: initialCategor
 
   const category = categories.find((c) => c.id === categoryId);
 
-  // Asks the Setup & Configuration page around this frame to hide its menu while the wizard is open.
-  useEffect(() => {
-    const tell = (open: boolean) => window.parent.postMessage({ type: 'setup:full-width', open }, window.location.origin);
-    tell(true);
-    return () => tell(false);
-  }, []);
+  // The wizard needs the room the Setup menus take.
+  useSetupFullWidth();
   const set = (changes: Partial<Accrual>) => setAccrual((a) => ({ ...a, ...changes }));
 
   // The browser checks required fields before this runs.
