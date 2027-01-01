@@ -97,6 +97,7 @@ export default function ScheduleView({ companyId, changes }: { companyId: string
   const [pending, setPending] = useState<Map<string, string[]>>(new Map()); // not yet saved; no shifts = day off
   const [adding, setAdding] = useState(false); // a chosen shift joins the day's others
   const [pattern, setPattern] = useState<Person[] | null>(null);
+  const [onPage, setOnPage] = useState<Person[]>([]); // the people in view; bulk selection stops there
 
   useEffect(() => {
     setPeople(new Set());
@@ -169,11 +170,11 @@ export default function ScheduleView({ companyId, changes }: { companyId: string
 
   /** A click toggles one day; with Shift it takes the block from the last day clicked. */
   const clickCell = (event: MouseEvent, id: string, day: string) => {
-    const a = anchor && shown.findIndex((p) => p.id === anchor.id);
+    const a = anchor && onPage.findIndex((p) => p.id === anchor.id);
     if (event.shiftKey && anchor && a !== null && a >= 0) {
-      const b = shown.findIndex((p) => p.id === id);
+      const b = onPage.findIndex((p) => p.id === id);
       const [first, last] = [anchor.date, day].sort();
-      const block = shown.slice(Math.min(a, b), Math.max(a, b) + 1);
+      const block = onPage.slice(Math.min(a, b), Math.max(a, b) + 1);
       setCells((old) => new Set([...Array.from(old), ...block.flatMap((p) => dates.filter((d) => d >= first && d <= last && d >= today).map((d) => keyOf(p.id, d)))]));
     } else {
       toggle([keyOf(id, day)]);
@@ -347,6 +348,7 @@ export default function ScheduleView({ companyId, changes }: { companyId: string
         selection={{ picked: people, onChange: setPeople, label: (p) => `Select ${p.name}` }}
         rows={shown}
         rowKey={(p) => p.id}
+        onPageRows={setOnPage}
         loading={!!companyId && loading && !dates.length}
         empty={!companyId ? 'Choose a company to see its schedule.' : everyone.length ? 'No employees match.' : 'This company has no active employees.'}
         columns={[
@@ -376,7 +378,7 @@ export default function ScheduleView({ companyId, changes }: { companyId: string
                 d < today ? (
                   <span className="block text-center">{heading}</span>
                 ) : (
-                  <button type="button" title="Select this day for everyone shown" className="block w-full hover:text-indigo-700" onClick={() => toggle(shown.map((p) => keyOf(p.id, d)))}>
+                  <button type="button" title="Select this day for everyone on this page" className="block w-full hover:text-indigo-700" onClick={() => toggle(onPage.map((p) => keyOf(p.id, d)))}>
                     {heading}
                   </button>
                 ),
