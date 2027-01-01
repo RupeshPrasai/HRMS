@@ -7,6 +7,7 @@ import { checkShift, ShiftShape } from './shift-time';
 import { ScheduleDaysDto } from './dto';
 import { addDays, Member, Rule } from './schedule-rules';
 import { clashes, Kept, planRoster } from './roster';
+import { breaches, hasLimits, LOOKBACK_DAYS, newlyBlocked, Worked } from './limits';
 
 export const HORIZON_DAYS = 84; // 12 weeks (ARC-01)
 const REFRESH_MS = 60 * 60 * 1000;
@@ -39,6 +40,15 @@ const toKept = (row: any): Kept => ({
   changed: row.changed,
   times: row.template_id ? shapeOf(row) : null,
 });
+
+/** A stored shift as the limits read it. */
+const toWorked = (row: any): Worked => ({ date: toDay(row.date), shape: shapeOf(row), minutes: row.counted_minutes ?? 0 });
+
+const byPerson = <T>(items: T[], person: (item: T) => string) => {
+  const map = new Map<string, T[]>();
+  for (const item of items) map.set(person(item), [...(map.get(person(item)) ?? []), item]);
+  return map;
+};
 
 /** Keeps the dated shifts of the coming weeks in step with the assignments. */
 @Injectable()
@@ -144,38 +154,72 @@ export class ScheduleService implements OnModuleInit, OnApplicationBootstrap, On
     ]);
   }
 
+  /** The shift limits, by the date they start. */
+  private limits(companyId: string) {
+    return this.prisma.attendancePolicy.findMany({ where: { company_id: companyId } });
+  }
+
+  private rostered(companyId: string, from: string, to: string, people?: string[]) {
+    return this.prisma.scheduledShift.findMany({
+      where: { company_id: companyId, template_id: { not: null }, date: { gte: fromDay(from), lte: fromDay(to) }, ...(people && { employee_id: { in: people } }) },
+    });
+  }
+
   /**
-   * Refuses a change to the assignments that would make an additional shift overlap another in
-   * the coming weeks. `change` returns the rules as they would be.
+   * Refuses a change to the assignments that would make an additional shift overlap another, or
+   * break a shift limit set to refuse, in the coming weeks. `change` returns the rules as they would be.
    */
   async checkOverlap(companyId: string, change: (rules: Rule[]) => Rule[]) {
     const first = today();
     const [people, assignments, templates] = await Promise.all([
       this.members(companyId),
       this.prisma.shiftAssignment.findMany({ where: { company_id: companyId }, include: { rotation: true } }),
-      this.prisma.shiftTemplate.findMany({ where: { company_id: companyId } }),
+      this.prisma.shiftTemplate.findMany({ where: { company_id: companyId }, include: { breaks: true, break_policy: { include: { rules: true } } } }),
     ]);
     const current = assignments.map(toRule);
     const proposed = change(current);
+    const versions = await this.limits(companyId);
+    const blocking = versions.some((v) => v.limit_action === 'BLOCK' && hasLimits(v));
     // Without an additional shift anywhere there is nothing to collide with.
-    if (!proposed.some((r) => (r.slot ?? 1) > 1)) return;
+    if (!blocking && !proposed.some((r) => (r.slot ?? 1) > 1)) return;
 
     const days = Array.from({ length: HORIZON_DAYS }, (_, i) => addDays(first, i + 1));
     const holidays = await this.holidays.forDays(companyId, days, people);
     const byId = new Map(templates.map((t) => [t.id, t as unknown as ShiftShape]));
-    const leftOut = (rules: Rule[]) =>
+    // What is already fixed: worked days, today, and days set by hand.
+    const stored = (await this.rostered(companyId, addDays(first, -LOOKBACK_DAYS), addDays(first, HORIZON_DAYS))).filter(
+      (row) => toDay(row.date) <= first || row.changed,
+    );
+    const plan = (rules: Rule[]) =>
       planRoster({
         rules,
         people: people as Member[],
         days,
         holiday: (i, person) => !!holidays[i].get(person),
         times: (id) => byId.get(id),
-      }).dropped;
-    const before = new Set(leftOut(current).map((d) => `${d.person}|${d.date}|${d.slot}`));
-    const added = leftOut(proposed).find((d) => !before.has(`${d.person}|${d.date}|${d.slot}`));
-    if (added) {
-      const name = people.find((p) => p.id === added.person)?.name ?? 'someone';
-      throw new BadRequestException(`Two shifts of ${name} would overlap or be less than an hour apart on ${added.date}.`);
+        kept: stored.map(toKept),
+      });
+    const was = plan(current);
+    const will = plan(proposed);
+    const nameOf = (id: string) => people.find((p) => p.id === id)?.name ?? 'someone';
+
+    const before = new Set(was.dropped.map((d) => `${d.person}|${d.date}|${d.slot}`));
+    const added = will.dropped.find((d) => !before.has(`${d.person}|${d.date}|${d.slot}`));
+    if (added) throw new BadRequestException(`Two shifts of ${nameOf(added.person)} would overlap or be less than an hour apart on ${added.date}.`);
+    if (!blocking) return;
+
+    const minutes = new Map(templates.map((t) => [t.id, this.snapshot(t).counted_minutes]));
+    const fixed = byPerson(stored, (row) => row.employee_id);
+    const shiftsOf = (rows: typeof was.rows) => byPerson(rows.filter((r) => r.template_id && byId.has(r.template_id)), (r) => r.person);
+    const old = shiftsOf(was.rows);
+    for (const [person, rows] of shiftsOf(will.rows)) {
+      const kept = (fixed.get(person) ?? []).map(toWorked);
+      const worked = (list: typeof rows) => [
+        ...kept,
+        ...list.map((r) => ({ date: r.date, shape: byId.get(r.template_id!)!, minutes: minutes.get(r.template_id!)! })),
+      ];
+      const breach = newlyBlocked(worked(old.get(person) ?? []), worked(rows), versions);
+      if (breach) throw new BadRequestException(`${nameOf(person)} on ${breach.date}: ${breach.text}.`);
     }
   }
 
@@ -236,6 +280,27 @@ export class ScheduleService implements OnModuleInit, OnApplicationBootstrap, On
       // A single shift against its neighbours was never refused; only several a day are.
       if (clash && own.length > 1) {
         throw new BadRequestException(`Shifts of ${members.get(c.employee_id)} on ${c.date} overlap or are less than an hour apart.`);
+      }
+    }
+
+    const versions = await this.limits(company_id);
+    if (versions.some((v) => v.limit_action === 'BLOCK' && hasLimits(v))) {
+      const dates = cells.map((c) => c.date).sort();
+      const around = await this.rostered(
+        company_id,
+        addDays(dates[0], -LOOKBACK_DAYS),
+        addDays(dates[dates.length - 1], LOOKBACK_DAYS),
+        [...new Set(cells.map((c) => c.employee_id))],
+      );
+      const replaced = new Set(cells.map((c) => `${c.employee_id}|${c.date}`));
+      for (const [person, rows] of byPerson(ordered, (c) => c.employee_id)) {
+        const own = around.filter((row) => row.employee_id === person);
+        const after = [
+          ...own.filter((row) => !replaced.has(`${person}|${toDay(row.date)}`)).map(toWorked),
+          ...rows.flatMap((c) => c.shifts.map((shift) => ({ date: c.date, shape: shapeOf(shift), minutes: shift.counted_minutes }))),
+        ];
+        const breach = newlyBlocked(own.map(toWorked), after, versions);
+        if (breach) throw new BadRequestException(`${members.get(person)} on ${breach.date}: ${breach.text}.`);
       }
     }
 
@@ -306,6 +371,19 @@ export class ScheduleService implements OnModuleInit, OnApplicationBootstrap, On
     }));
   }
 
+  /** Shift limits broken on the dates shown, whether they are set to refuse or only to warn. */
+  private async warnings(companyId: string, dates: string[], people: Awaited<ReturnType<ScheduleService['members']>>) {
+    const versions = await this.limits(companyId);
+    if (!versions.some(hasLimits)) return [];
+    const rows = await this.rostered(companyId, addDays(dates[0], -LOOKBACK_DAYS), dates[dates.length - 1]);
+    const own = byPerson(rows, (row) => row.employee_id);
+    return people.flatMap((p) =>
+      breaches((own.get(p.id) ?? []).map(toWorked), versions)
+        .filter((b) => b.date >= dates[0])
+        .map((b) => ({ name: p.name, date: b.date, text: b.text })),
+    );
+  }
+
   /** Each employee's days, with holidays marked. */
   async view(companyId: string, from: string, days: number) {
     if (!companyId || !isDay(from) || !Number.isInteger(days) || days < 1 || days > 42) {
@@ -327,6 +405,7 @@ export class ScheduleService implements OnModuleInit, OnApplicationBootstrap, On
     return {
       dates,
       left_out: await this.leftOut(companyId, dates, people),
+      warnings: await this.warnings(companyId, dates, people),
       employees: people.map((p) => ({
         id: p.id,
         name: p.name,

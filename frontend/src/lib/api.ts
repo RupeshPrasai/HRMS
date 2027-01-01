@@ -323,6 +323,18 @@ class ApiClient {
     return this.client.patch(`/attendance/devices/${id}`, data);
   }
 
+  async getAttendancePolicies(companyId: string) {
+    return this.client.get('/attendance/policy', { params: { companyId } });
+  }
+
+  async saveAttendancePolicy(data: object) {
+    return this.client.put('/attendance/policy', data);
+  }
+
+  async removeAttendancePolicy(id: string, companyId: string) {
+    return this.client.delete(`/attendance/policy/${id}`, { params: { companyId } });
+  }
+
   async getBreakPolicies(companyId: string) {
     return this.client.get('/attendance/break-policies', { params: { companyId } });
   }

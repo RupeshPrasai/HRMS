@@ -1,5 +1,6 @@
 import { ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '@/common/database/prisma.service';
+import { isLive, onlineSince } from '../device-health';
 import { RawPunch, storePunches } from '../punch-ingest';
 import { isAllowedIp } from './allowed-ips';
 
@@ -39,21 +40,21 @@ export class DevicePushService {
     return matches[0];
   }
 
-  async touch(device: { id: string; status: string; last_connected_at: Date | null }) {
+  async touch(device: { id: string; status: string; last_connected_at: Date | null; online_since: Date | null }) {
     if (device.status === 'OK' && device.last_connected_at && Date.now() - device.last_connected_at.getTime() < TOUCH_MS) return;
     await this.prisma.attendanceDevice.update({
       where: { id: device.id },
-      data: { last_connected_at: new Date(), failed_runs: 0, ...(device.status !== 'OK' && { status: 'OK' }) },
+      data: { last_connected_at: new Date(), online_since: onlineSince(device), failed_runs: 0, ...(device.status !== 'OK' && { status: 'OK' }) },
     });
   }
 
   async receive(device: Awaited<ReturnType<DevicePushService['authorise']>>, body: string) {
     const punches = parseAttLog(body);
-    const { counts, checkpoint } = await storePunches(this.prisma, device, punches);
+    const { counts, checkpoint, clock } = await storePunches(this.prisma, device, punches, { live: isLive(device) });
     const now = new Date();
     await this.prisma.attendanceDevice.update({
       where: { id: device.id },
-      data: { last_connected_at: now, last_sync_at: now, punch_checkpoint: checkpoint, ...(device.status !== 'OK' && { status: 'OK' }) },
+      data: { last_connected_at: now, online_since: onlineSince(device, now), last_sync_at: now, punch_checkpoint: checkpoint, ...clock, ...(device.status !== 'OK' && { status: 'OK' }) },
     });
     if (counts.new_count || counts.invalid_count) {
       await this.prisma.deviceSyncLog.create({

@@ -116,6 +116,7 @@ model Company {
   positions         Position[]
   organization_trees OrganizationTree[]
   attendance_devices AttendanceDevice[]
+  attendance_policies AttendancePolicy[]
   holidays          Holiday[]
   attendance_enrollments AttendanceEnrollment[]
   attendance_punches AttendancePunch[]
@@ -1176,6 +1177,9 @@ model AttendanceDevice {
   last_connected_at     DateTime?
   last_sync_at          DateTime?
   punch_checkpoint      DateTime?                         // newest punch time read from this device (UTC)
+  online_since          DateTime?                         // start of the current unbroken contact
+  clock_offset_seconds  Int?                              // device clock minus server clock, last measured
+  clock_checked_at      DateTime?
   failed_runs           Int       @default(0)             // consecutive failed pulls
   created_at            DateTime  @default(now())
   updated_at            DateTime  @updatedAt
@@ -1221,6 +1225,7 @@ model AttendancePunch {
   device_code String?                  // status or verify value exactly as the device sent it
   source      String    @default("DEVICE") // DEVICE, MANUAL
   dedupe_key  String    @unique         // company|device|pin|punched_at|direction
+  clock_offset_seconds Int?             // how far the device clock was out, where that could be told
   // Corrections by hand. A punch is never edited or deleted: a wrong one is ignored.
   reason      String?                  // why a manual punch was added
   added_by    String?                  // who added it
@@ -1524,6 +1529,37 @@ model AttendancePunchChange {
 
   @@index([punch_id])
   @@map("attendance_punch_changes")
+}
+
+/// The attendance rules from a date on. A day is judged by the version in force on it.
+model AttendancePolicy {
+  id                    String   @id @default(cuid())
+  company_id            String
+  effective_from        DateTime // at UTC midnight
+  daily_basis           String   @default("DAILY_HOURS") // DAILY_HOURS, BEYOND_SHIFT, NONE
+  daily_after_minutes   Int      @default(480)
+  weekly_after_minutes  Int?     // empty = no weekly overtime
+  week_starts_on        Int      @default(0) // 0 = Sunday
+  min_overtime_minutes  Int      @default(0) // less than this in a day does not count
+  rounding_minutes      Int      @default(1) // overtime is rounded down to this
+  holiday_work          String   @default("OVERTIME") // OVERTIME, NORMAL
+  day_off_work          String   @default("OVERTIME")
+  stale_minutes         Int      @default(15) // a device silent this long is not responding
+  offline_minutes       Int      @default(1440)
+  drift_minutes         Int      @default(5) // a clock further out than this is flagged
+  max_shift_minutes     Int?     // shift limits; empty = no limit
+  min_rest_minutes      Int?     // between the last shift of a day and the first of the next
+  max_week_minutes      Int?     // planned, unpaid breaks left out
+  max_consecutive_days  Int?
+  limit_action          String   @default("WARN") // WARN, BLOCK
+  created_by            String
+  created_at            DateTime @default(now())
+  updated_at            DateTime @updatedAt
+
+  company Company @relation(fields: [company_id], references: [id], onDelete: Cascade)
+
+  @@unique([company_id, effective_from])
+  @@map("attendance_policies")
 }
 
 /// A day (or half of it) HR has marked as leave, until a leave module exists. Removed rows are kept.

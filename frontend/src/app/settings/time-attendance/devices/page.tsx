@@ -2,9 +2,10 @@
 
 import { FormEvent, useEffect, useState } from 'react';
 import { apiClient, getErrorMessage } from '@/lib/api';
-import { DEVICE_STATUS_LABEL, TIMEZONES, formatTime, useAttendanceScope } from '@/lib/attendance';
+import { DEVICE_STATUS_LABEL, HEALTH, TIMEZONES, clockText, formatTime, useAttendanceScope } from '@/lib/attendance';
 import ActionButtons from '@/components/ActionButtons';
 import DataTable from '@/components/DataTable';
+import DeviceWarnings from '@/components/DeviceWarnings';
 
 interface Device {
   id: string;
@@ -23,6 +24,10 @@ interface Device {
   comm_key_set: boolean;
   last_connected_at: string | null;
   last_sync_at: string | null;
+  health: string;
+  clock_wrong: boolean;
+  clock_offset_seconds: number | null;
+  clock_checked_at: string | null;
 }
 
 interface Form {
@@ -85,13 +90,20 @@ export default function AttendanceDevicesPage() {
       setDevices([]);
       return;
     }
-    setLoading(true);
+    if (!devices.length) setLoading(true);
     apiClient
       .getAttendanceDevices(scope.companyId)
       .then((res) => setDevices(res.data))
       .catch((err) => setError(getErrorMessage(err, 'Failed to load devices')))
       .finally(() => setLoading(false));
   };
+
+  // Health changes on its own, so the list is read again each minute.
+  useEffect(() => {
+    const timer = setInterval(load, 60_000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scope.companyId]);
 
   useEffect(() => {
     load();
@@ -274,6 +286,8 @@ export default function AttendanceDevicesPage() {
         </form>
       )}
 
+      <DeviceWarnings companyId={scope.companyId} />
+
       <DataTable
         rows={devices}
         rowKey={(d) => d.id}
@@ -285,6 +299,20 @@ export default function AttendanceDevicesPage() {
           { header: 'Address', sortValue: (d) => `${d.ip_address}:${d.port}`, cell: (d) => `${d.ip_address}:${d.port}` },
           { header: 'Serial', sortValue: (d) => d.serial_number || '', cell: (d) => d.serial_number || '—' },
           { header: 'Comm key', cell: (d) => (d.comm_key_set ? 'Set' : 'Not set') },
+          {
+            header: 'Health',
+            sortValue: (d) => d.health,
+            cell: (d) => <span className={`whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold ${HEALTH[d.health]?.[1]}`}>{HEALTH[d.health]?.[0]}</span>,
+          },
+          {
+            header: 'Clock',
+            cell: (d) =>
+              d.clock_offset_seconds === null ? (
+                <span className="text-gray-400">Not checked</span>
+              ) : (
+                <span className={d.clock_wrong ? 'font-semibold text-red-700' : ''} title={`Checked ${formatTime(d.clock_checked_at)}`}>{clockText(d.clock_offset_seconds)}</span>
+              ),
+          },
           { header: 'Status', sortValue: (d) => DEVICE_STATUS_LABEL[d.status] ?? d.status, cell: (d) => DEVICE_STATUS_LABEL[d.status] ?? d.status },
           { header: 'Last connected', sortValue: (d) => d.last_connected_at ?? '', cell: (d) => formatTime(d.last_connected_at) },
           { header: 'Active', sortValue: (d) => (d.is_active ? 'Yes' : 'No'), cell: (d) => (d.is_active ? 'Yes' : 'No') },

@@ -1,5 +1,6 @@
 import type { PrismaService } from '@/common/database/prisma.service';
 import { localToUtc } from './connector/local-time';
+import { clockOffset } from './device-health';
 
 /** Punch state sent by the device when the employee pressed a key. Anything else is left unknown. */
 const DIRECTIONS: Record<number, string> = { 0: 'IN', 1: 'OUT' };
@@ -28,7 +29,7 @@ const chunks = <T>(items: T[]) =>
  * Stores punches from one device, however they arrived (connector or direct push), so the same
  * punch sent both ways is kept once. Callers have no user, so every query filters by company.
  */
-export async function storePunches(prisma: PrismaService, device: Device, punches: RawPunch[]) {
+export async function storePunches(prisma: PrismaService, device: Device, punches: RawPunch[], { live = false } = {}) {
   const pins = [...new Set(punches.map((p) => p.pin))];
   const enrollments = pins.length
     ? (
@@ -72,6 +73,9 @@ export async function storePunches(prisma: PrismaService, device: Device, punche
   let checkpoint = device.punch_checkpoint;
   let added = 0;
   let unmatched = 0;
+  const received = new Date();
+  /** The newest punch that says something about the device's clock. */
+  let measured: { at: Date; offset: number } | null = null;
   for (const keys of chunks([...rows.keys()])) {
     const known = await prisma.attendancePunch.findMany({
       where: { company_id: device.company_id, dedupe_key: { in: keys } },
@@ -80,6 +84,12 @@ export async function storePunches(prisma: PrismaService, device: Device, punche
     const seen = new Set(known.map((k) => k.dedupe_key));
     const fresh = keys.filter((k) => !seen.has(k)).map((k) => rows.get(k));
     if (!fresh.length) continue;
+    for (const r of fresh) {
+      const offset = clockOffset(r.punched_at, received, live);
+      if (offset === null) continue;
+      r.clock_offset_seconds = offset;
+      if (!measured || r.punched_at > measured.at) measured = { at: r.punched_at, offset };
+    }
     await prisma.attendancePunch.createMany({ data: fresh, skipDuplicates: true });
     added += fresh.length;
     unmatched += fresh.filter((r) => !r.employee_id).length;
@@ -88,6 +98,7 @@ export async function storePunches(prisma: PrismaService, device: Device, punche
 
   return {
     checkpoint,
+    clock: measured ? { clock_offset_seconds: measured.offset, clock_checked_at: received } : {},
     counts: {
       new_count: added,
       duplicate_count: punches.length - invalid - added,

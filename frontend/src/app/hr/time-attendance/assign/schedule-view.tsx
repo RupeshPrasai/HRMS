@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { MouseEvent, useEffect, useMemo, useState } from 'react';
 import { apiClient, getErrorMessage } from '@/lib/api';
@@ -38,6 +39,7 @@ interface Schedule {
   dates: string[];
   employees: Person[];
   left_out: { name: string; date: string; shift: string }[];
+  warnings: { name: string; date: string; text: string }[];
 }
 
 const button = 'px-4 py-2.5 rounded-lg border border-gray-300 bg-white text-sm font-semibold text-gray-900 hover:bg-gray-50 disabled:opacity-50';
@@ -339,6 +341,21 @@ export default function ScheduleView({ companyId, changes }: { companyId: string
             ))}
           </ul>
           {schedule.left_out.length > 5 && <p>and {schedule.left_out.length - 5} more.</p>}
+        </div>
+      )}
+
+      {!!dates.length && !!schedule?.warnings?.length && (
+        <div role="status" className="bg-amber-50 border border-amber-200 text-amber-800 rounded-md px-4 py-3 text-sm">
+          <p className="font-semibold">
+            {schedule.warnings.length === 1 ? '1 shift limit is' : `${schedule.warnings.length} shift limits are`} broken on these days.{' '}
+            <Link href="/settings/time-attendance/policies?tab=shift" className="underline">Shift policy</Link>
+          </p>
+          <ul className="mt-1">
+            {schedule.warnings.slice(0, 5).map((x) => (
+              <li key={`${x.name}|${x.date}|${x.text}`}>{x.name}, {showDate(calendar, x.date)}: {x.text}</li>
+            ))}
+          </ul>
+          {schedule.warnings.length > 5 && <p>and {schedule.warnings.length - 5} more.</p>}
         </div>
       )}
 

@@ -6,6 +6,10 @@ import { DEFAULT_TIMEZONE, utcToLocal } from './local-day';
 import { leaveFor, Portion } from './leave-day';
 import { evaluate, PlannedShift, assignPunches, punchWindows } from './attendance-status';
 import { summariseMonth } from './month-summary';
+import { healthOf } from './device-health';
+import { overtime, weekStartOf } from './overtime';
+import { DEVICE_DEFAULTS, policyOn } from './policy';
+import { plan } from './punch-reading';
 
 export interface DayPunch {
   id: string;
@@ -19,6 +23,8 @@ export interface DayPunch {
   /** Why a manual punch was added, and by whom. */
   added_by?: string | null;
   reason?: string | null;
+  /** How far the device clock was out, in seconds, where that could be told. */
+  clock_offset?: number | null;
   /** Set when HR has left this punch out. */
   ignored?: { by: string | null; reason: string | null } | null;
   /** What HR said it was, and every correction made to it. */
@@ -33,6 +39,8 @@ type Service = AttendanceDailyService;
 type DayData = Awaited<ReturnType<Service['load']>> & {
   roster: Awaited<ReturnType<Service['roster']>>;
   leaves: Awaited<ReturnType<Service['leaves']>>;
+  policies: Awaited<ReturnType<Service['policies']>>;
+  devices: Awaited<ReturnType<Service['devices']>>;
   /** Holiday name by employee, for the date being read. */
   holidays: Map<string, string | null>;
 };
@@ -59,9 +67,9 @@ export class AttendanceDailyService {
       this.load(companyId, date, date),
     );
     // The roster is read every time: it changes by the hour, and "not in yet" depends on the clock.
-    const [roster, leaves] = await Promise.all([this.roster(companyId, date, date), this.leaves(companyId, date, date)]);
+    const [roster, leaves, policies, devices] = await Promise.all([this.roster(companyId, date, date), this.leaves(companyId, date, date), this.policies(companyId), this.devices(companyId)]);
     const holidays = await this.holidays.forDay(companyId, date, peopleIn(raw.punches, roster));
-    return this.rows(date, { ...raw, roster, leaves, holidays });
+    return this.rows(date, { ...raw, roster, leaves, holidays, policies, devices });
   }
 
   /** Each employee's month: the daily rows of every date up to today, added up. */
@@ -69,18 +77,59 @@ export class AttendanceDailyService {
     const days = isDate(from) && isDate(to) ? (Date.parse(to) - Date.parse(from)) / DAY_MS + 1 : 0;
     if (!companyId || !(days >= 1 && days <= 35)) throw new BadRequestException('companyId, from and to (at most 35 days) are required');
     const today = utcToLocal(new Date(), DEFAULT_TIMEZONE).date;
-    const dates = Array.from({ length: days }, (_, i) => new Date(Date.parse(from) + i * DAY_MS).toISOString().slice(0, 10)).filter((d) => d <= today);
-    if (!dates.length) return { dates, employees: [] };
+    const datesFrom = (start: string) => {
+      const count = Math.max(0, (Date.parse(to < today ? to : today) - Date.parse(start)) / DAY_MS + 1);
+      return Array.from({ length: count }, (_, i) => new Date(Date.parse(start) + i * DAY_MS).toISOString().slice(0, 10));
+    };
+    if (!datesFrom(from).length) return { dates: [], employees: [] };
 
+    const [policies, devices] = await Promise.all([this.policies(companyId), this.devices(companyId)]);
+    // Weekly overtime needs the whole of the first week, so days before the range are read too.
+    const rules = policyOn(policies, from) ?? policies[0];
+    const start = rules ? weekStartOf(from, rules.week_starts_on) : from;
+    const dates = datesFrom(start);
     const last = dates[dates.length - 1];
-    const [raw, roster, leaves] = await Promise.all([this.load(companyId, from, last), this.roster(companyId, from, last), this.leaves(companyId, from, last)]);
+    const [raw, roster, leaves] = await Promise.all([this.load(companyId, start, last), this.roster(companyId, start, last), this.leaves(companyId, start, last)]);
     const holidays = await this.holidays.forDays(companyId, dates, peopleIn(raw.punches, roster));
     const byDate = dates.map((date, i) => ({
       date,
       // Someone who has since left still worked, or missed, the days they were rostered for.
-      rows: this.rows(date, { ...raw, roster, leaves, holidays: holidays[i] }, true),
+      rows: this.rows(date, { ...raw, roster, leaves, policies, devices, holidays: holidays[i] }, true),
     }));
-    return { dates, employees: summariseMonth(byDate) };
+
+    const extra = new Map<string, ReturnType<typeof overtime>>();
+    const ids = new Set(byDate.flatMap((d) => d.rows.flatMap((r) => (r.employee ? [r.employee.id] : []))));
+    for (const id of ids) {
+      const days = byDate.flatMap(({ date, rows }) => {
+        // Punching on a day of leave is for HR to look at, not overtime.
+        const own = rows.filter((r) => r.employee?.id === id && r.status !== 'LEAVE');
+        if (!own.length) return [];
+        const rostered = own.filter((r) => r.shift);
+        return [{
+          date,
+          worked: own.reduce((sum, r) => sum + (r.worked_minutes ?? 0), 0),
+          expected: rostered.length ? rostered.reduce((sum, r) => sum + (r.expected_minutes ?? 0), 0) : null,
+          holiday: own.some((r) => !!r.holiday),
+          day_off: own.some((r) => r.day_off),
+        }];
+      });
+      extra.set(id, overtime(days, policies));
+    }
+
+    const asked = byDate.filter((d) => d.date >= from);
+    return { dates: asked.map((d) => d.date), employees: summariseMonth(asked, extra), overtime_rules: policies.length > 0 };
+  }
+
+  policies(companyId: string) {
+    return this.prisma.attendancePolicy.findMany({ where: { company_id: companyId }, orderBy: { effective_from: 'desc' } });
+  }
+
+  /** Read every time: whether a device is silent changes by the minute. */
+  devices(companyId: string) {
+    return this.prisma.attendanceDevice.findMany({
+      where: { company_id: companyId, is_active: true },
+      select: { is_active: true, last_connected_at: true, location: { select: { id: true, name: true } } },
+    });
   }
 
   roster(companyId: string, from: string, to: string) {
@@ -171,6 +220,22 @@ export class AttendanceDailyService {
     const local = utcToLocal(new Date(), DEFAULT_TIMEZONE);
     const now = (Date.parse(`${local.date}T${local.time}Z`) - midnight) / 60_000;
 
+    const limits = policyOn(data.policies, date) ?? DEVICE_DEFAULTS;
+    // A device that has gone quiet: punches made after its last contact may not have arrived.
+    const quiet = data.devices
+      .filter((d) => d.last_connected_at && ['STALE', 'OFFLINE'].includes(healthOf(d, limits)))
+      .map((d) => {
+        const at = utcToLocal(d.last_connected_at!, DEFAULT_TIMEZONE);
+        return { branch: d.location, since: (Date.parse(`${at.date}T${at.time}Z`) - midnight) / 60_000 };
+      });
+    const heard = data.devices.filter((d) => d.last_connected_at);
+    const quietBefore = (end: number, workplace: string | null | undefined) => {
+      const here = (b: { id: string; name: string } | null) => !!b && (b.id === workplace || b.name === workplace);
+      // Someone whose branch has no device of its own may punch on any of them.
+      const own = heard.some((d) => here(d.location));
+      return quiet.some((q) => q.since < end && (!own || here(q.branch)));
+    };
+
     return [...people.entries()]
       .flatMap(([key, p]) => {
         const day = p.employee ? shifts.get(`${p.employee.id}|0`) : undefined;
@@ -199,6 +264,24 @@ export class AttendanceDailyService {
         // What the punches alone would have said, so the change leave made can be seen.
         const usual = leave ? evaluate(input) : null;
         const timeOf = (id: string | null) => own.find((x) => x.id === id)?.time ?? null;
+        let status: typeof result.status | 'AWAITING' = result.status;
+        const flags = { ...result.flags, awaiting_data: false, clock: 0 };
+        if (shift && now > plan(shift).start && quietBefore(plan(shift).end, p.employee?.work_location)) {
+          if (status === 'ABSENT' || status === 'NOT_IN') {
+            status = 'AWAITING';
+            flags.awaiting_data = true;
+          } else if (status === 'PRESENT' && (flags.missing.includes('CHECK_OUT') || flags.on_break)) {
+            flags.awaiting_data = true;
+            flags.missing = [];
+            flags.on_break = false;
+            flags.left_early = 0;
+          }
+        }
+        // The furthest out of the clocks behind the punches used, in minutes.
+        for (const x of counted) {
+          const minutes = Math.round((x.clock_offset ?? 0) / 60);
+          if (Math.abs(minutes) > limits.drift_minutes && Math.abs(minutes) > Math.abs(flags.clock)) flags.clock = minutes;
+        }
         return {
           key: `${key}|${index}`,
           shift_number: index + 1,
@@ -222,8 +305,9 @@ export class AttendanceDailyService {
           first_in: timeOf(arrival),
           last_out: timeOf(departure),
           ...result,
+          flags,
           // A PIN that matches nobody has no shift to be judged against.
-          status: p.employee ? result.status : null,
+          status: p.employee ? status : null,
           punches: own.map((x) => ({ ...x, role: roles[x.id] })),
         };
       })
@@ -271,6 +355,7 @@ export class AttendanceDailyService {
         device: punch.device?.name ?? null,
         source: punch.source,
         added_by: punch.added_by,
+        clock_offset: punch.clock_offset_seconds,
         set_role: punch.role,
         for_date: punch.for_date,
         for_slot: punch.for_slot,

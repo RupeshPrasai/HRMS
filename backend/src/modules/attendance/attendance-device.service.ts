@@ -3,6 +3,9 @@ import { PrismaService } from '@/common/database/prisma.service';
 import { cached } from '@/common/cache/cache';
 import { sealSecret } from '@/common/crypto/secret-box';
 import { isValidIpList } from './push/allowed-ips';
+import { healthOf } from './device-health';
+import { DEVICE_DEFAULTS, policyOn } from './policy';
+import { DEFAULT_TIMEZONE, utcToLocal } from './local-day';
 import { CreateAttendanceDeviceDto, UpdateAttendanceDeviceDto } from './dto';
 
 /** Never returned to the client: the sealed comm key. Clients see only whether one is set. */
@@ -30,14 +33,25 @@ function assertPush(allowedIps: string | null | undefined, serial: string | null
 export class AttendanceDeviceService {
   constructor(private prisma: PrismaService) {}
 
+  /** Read every time, not cached: health depends on the clock and the latest contact. */
   async findAll(companyId?: string) {
-    return cached('devices', { companyId }, ['devices', 'device-status', 'org'], async () => {
-      const devices = await this.prisma.attendanceDevice.findMany({
-        where: companyId ? { company_id: companyId } : undefined,
+    const where = companyId ? { company_id: companyId } : undefined;
+    const [devices, versions] = await Promise.all([
+      this.prisma.attendanceDevice.findMany({
+        where,
         orderBy: [{ company_id: 'asc' }, { name: 'asc' }],
         include: { location: { select: { id: true, name: true } } },
-      });
-      return devices.map(publicDevice);
+      }),
+      this.prisma.attendancePolicy.findMany({ where }),
+    ]);
+    const today = utcToLocal(new Date(), DEFAULT_TIMEZONE).date;
+    return devices.map((device) => {
+      const rules = policyOn(versions.filter((v) => v.company_id === device.company_id), today) ?? DEVICE_DEFAULTS;
+      return {
+        ...publicDevice(device),
+        health: healthOf(device, rules),
+        clock_wrong: device.clock_offset_seconds !== null && Math.abs(device.clock_offset_seconds) > rules.drift_minutes * 60,
+      };
     });
   }
 

@@ -5,9 +5,11 @@ import { Suspense, useEffect, useRef, useState } from 'react';
 import { useAttendanceScope } from '@/lib/attendance';
 import { addDays, todayText } from '@/lib/shifts';
 import DataTable from '@/components/DataTable';
+import DeviceWarnings from '@/components/DeviceWarnings';
+import Link from 'next/link';
 import { monthRange, MonthPicker, showDate, useCalendarMode } from '@/components/DatePicker';
 import { downloadCsv } from './csv';
-import { button, dayRows, field, hours, useMonth } from './shared';
+import { button, dayRows, field, hours, overtimeTotal, useMonth } from './shared';
 
 const times = (count: number, minutes: number) => (count ? `${count} (${hours(minutes)})` : '—');
 
@@ -34,7 +36,7 @@ function MonthlyReport() {
   // A month of whichever calendar is chosen.
   const { start, end } = monthRange(calendar, date);
 
-  const { people, loading, error } = useMonth(companyId, start, end);
+  const { people, loading, error, noRules } = useMonth(companyId, start, end);
 
   // Departments differ between companies.
   const previousCompany = useRef(companyId);
@@ -57,8 +59,8 @@ function MonthlyReport() {
   // The files hold what the filters show.
   const exportSummary = () =>
     downloadCsv(`attendance-summary-${start}-to-${end}.csv`, [
-      ['Code', 'Name', 'Department', 'Scheduled days', 'Present', 'Absent', 'Leave', 'Holidays', 'Days off', 'Unrostered days worked', 'Times late', 'Late minutes', 'Times left early', 'Early minutes', 'Worked hours', 'Expected hours', 'Days to check'],
-      ...shown.map((p) => [p.code, p.name, p.department ?? '', p.scheduled, p.present, p.absent, p.leave, p.holidays, p.days_off, p.unrostered_worked, p.late_count, p.late_minutes, p.left_early_count, p.left_early_minutes, (p.worked_minutes / 60).toFixed(2), (p.expected_minutes / 60).toFixed(2), p.to_check]),
+      ['Code', 'Name', 'Department', 'Scheduled days', 'Present', 'Absent', 'Leave', 'Holidays', 'Days off', 'Unrostered days worked', 'Times late', 'Late minutes', 'Times left early', 'Early minutes', 'Worked hours', 'Expected hours', 'Daily overtime hours', 'Weekly overtime hours', 'Holiday hours', 'Day-off hours', 'Days to check', 'Days awaiting data'],
+      ...shown.map((p) => [p.code, p.name, p.department ?? '', p.scheduled, p.present, p.absent, p.leave, p.holidays, p.days_off, p.unrostered_worked, p.late_count, p.late_minutes, p.left_early_count, p.left_early_minutes, (p.worked_minutes / 60).toFixed(2), (p.expected_minutes / 60).toFixed(2), ...[p.overtime_daily, p.overtime_weekly, p.overtime_holiday, p.overtime_day_off].map((m) => (m / 60).toFixed(2)), p.to_check, p.awaiting]),
     ]);
   const exportDays = () => downloadCsv(`attendance-days-${start}-to-${end}.csv`, dayRows(calendar, shown));
 
@@ -82,9 +84,15 @@ function MonthlyReport() {
       {((!companyId && hint) || scopeError || error) && (
         <div className="bg-amber-50 border border-amber-200 text-amber-800 rounded-md px-4 py-3 text-sm">{scopeError || error || hint}</div>
       )}
+      <DeviceWarnings companyId={companyId} />
+      {noRules && (
+        <p className="text-sm text-gray-600">
+          Overtime is not being counted yet. <Link href="/settings/time-attendance/policies?tab=attendance" className="font-semibold text-indigo-600 underline">Set the overtime rules</Link>.
+        </p>
+      )}
       {toCheck > 0 && (
         <div className="bg-amber-50 border border-amber-200 text-amber-800 rounded-md px-4 py-3 text-sm">
-          {toCheck} {toCheck === 1 ? 'person has' : 'people have'} days to check. A day with a missing punch counts as present, with no hours until it is corrected.
+          {toCheck} {toCheck === 1 ? 'person has' : 'people have'} days to check. A day with a missing punch counts as present, with no hours until it is corrected. Punches timed by a wrong device clock are also listed.
         </div>
       )}
 
@@ -140,6 +148,11 @@ function MonthlyReport() {
                 <div className="text-xs text-gray-500">of {hours(p.expected_minutes)}</div>
               </>
             ),
+          },
+          {
+            header: 'Overtime',
+            sortValue: (p) => String(overtimeTotal(p)).padStart(6, '0'),
+            cell: (p) => (overtimeTotal(p) ? hours(overtimeTotal(p)) : '—'),
           },
           { header: 'To check', sortValue: (p) => String(p.to_check), cell: (p) => (p.to_check ? <span className="rounded-full bg-red-100 px-3 py-1 text-xs font-semibold text-red-800">{p.to_check}</span> : '—') },
         ]}

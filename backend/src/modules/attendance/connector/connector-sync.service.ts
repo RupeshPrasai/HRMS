@@ -115,13 +115,14 @@ export class ConnectorSyncService {
       return { new_count: 0, duplicate_count: 0, unmatched_count: 0, invalid_count: 0 };
     }
 
-    const { counts, checkpoint } = await storePunches(this.prisma, device, dto.punches);
+    const { counts, checkpoint, clock } = await storePunches(this.prisma, device, dto.punches);
     await this.prisma.attendanceDevice.update({
       where: { id: device.id },
       data: {
         last_connected_at: now,
         last_sync_at: now,
         punch_checkpoint: checkpoint,
+        ...clock,
         failed_runs: 0,
         ...(device.status !== 'OK' && { status: 'OK' }),
         ...(!device.serial_number && dto.serial_number && { serial_number: dto.serial_number }),

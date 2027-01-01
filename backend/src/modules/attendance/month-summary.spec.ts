@@ -4,7 +4,7 @@ const row = (patch: Partial<MonthRow> = {}, flags: Partial<MonthRow['flags']> = 
   employee: { id: 'e1', code: 'E-1', name: 'Asha Rai', department: null },
   status: 'PRESENT', shift: { name: 'Day' }, day_off: false, holiday: null, leave: null, first_in: '09:00:00', last_out: '17:00:00',
   worked_minutes: 420, expected_minutes: 420, punches: [1, 2],
-  flags: { late: 0, left_early: 0, early: 0, stayed_late: 0, long_break: 0, away: 0, on_break: false, missing: [], worked_on_leave: false, ...flags },
+  flags: { late: 0, left_early: 0, early: 0, stayed_late: 0, long_break: 0, away: 0, on_break: false, missing: [], worked_on_leave: false, awaiting_data: false, clock: 0, ...flags },
   ...patch,
 });
 const month = (...days: MonthRow[][]) => summariseMonth(days.map((rows, i) => ({ date: `2027-01-0${i + 1}`, rows })))[0];

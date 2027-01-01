@@ -11,7 +11,7 @@ export interface MonthRow {
   last_out: string | null;
   worked_minutes: number | null;
   expected_minutes: number | null;
-  flags: { late: number; left_early: number; early: number; stayed_late: number; long_break: number; away: number; on_break: boolean; missing: string[]; worked_on_leave: boolean };
+  flags: { late: number; left_early: number; early: number; stayed_late: number; long_break: number; away: number; on_break: boolean; missing: string[]; worked_on_leave: boolean; awaiting_data: boolean; clock: number };
   punches: unknown[];
 }
 
@@ -31,9 +31,19 @@ const blank = () => ({
   worked_minutes: 0,
   expected_minutes: 0,
   to_check: 0,
+  /** Days that cannot be judged until a silent device sends. */
+  awaiting: 0,
+  overtime_daily: 0,
+  overtime_weekly: 0,
+  overtime_holiday: 0,
+  overtime_day_off: 0,
 });
 
-export function summariseMonth(byDate: { date: string; rows: MonthRow[] }[]) {
+type Extra = { daily: number; weekly: number; holiday: number; day_off: number };
+
+const total = (o: Extra | undefined) => (o ? o.daily + o.weekly + o.holiday + o.day_off : 0);
+
+export function summariseMonth(byDate: { date: string; rows: MonthRow[] }[], overtime = new Map<string, Map<string, Extra>>()) {
   const people = new Map<string, { employee: NonNullable<MonthRow['employee']>; totals: ReturnType<typeof blank>; days: object[] }>();
 
   for (const { date, rows } of byDate) {
@@ -75,6 +85,10 @@ export function summariseMonth(byDate: { date: string; rows: MonthRow[] }[]) {
         if (finished) t.expected_minutes += r.expected_minutes ?? 0;
         person.days.push({
           date,
+          awaiting_data: r.flags.awaiting_data,
+          clock: r.flags.clock,
+          // The day's overtime is shown once, on its first shift.
+          overtime: r === shifts[0] ? total(overtime.get(id)?.get(date)) : 0,
           shift: r.shift?.name ?? null,
           status: r.status,
           holiday: r.holiday,
@@ -94,7 +108,15 @@ export function summariseMonth(byDate: { date: string; rows: MonthRow[] }[]) {
           worked_on_leave: r.flags.worked_on_leave,
         });
       }
-      if (shifts.some((r) => r.flags.missing.length || r.flags.worked_on_leave)) t.to_check += 1;
+      if (shifts.some((r) => r.flags.missing.length || r.flags.worked_on_leave || r.flags.clock)) t.to_check += 1;
+      if (shifts.some((r) => r.flags.awaiting_data)) t.awaiting += 1;
+      const o = overtime.get(id)?.get(date);
+      if (o) {
+        t.overtime_daily += o.daily;
+        t.overtime_weekly += o.weekly;
+        t.overtime_holiday += o.holiday;
+        t.overtime_day_off += o.day_off;
+      }
     }
   }
 

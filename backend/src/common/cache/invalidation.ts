@@ -3,7 +3,7 @@ import type { CacheTag } from './cache';
 /** Columns that change on every check-in. A write of only these leaves most cached answers valid. */
 export const ROUTINE_KEYS: Record<string, string[]> = {
   LocalConnector: ['last_heartbeat_at', 'last_ip', 'version', 'machine_name'],
-  AttendanceDevice: ['last_connected_at', 'last_sync_at', 'punch_checkpoint', 'failed_runs'],
+  AttendanceDevice: ['last_connected_at', 'last_sync_at', 'punch_checkpoint', 'failed_runs', 'online_since', 'clock_offset_seconds', 'clock_checked_at'],
 };
 
 const WRITES = ['create', 'createMany', 'update', 'updateMany', 'upsert', 'delete', 'deleteMany'];

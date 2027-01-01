@@ -18,6 +18,20 @@ export const DEVICE_STATUS_LABEL: Record<string, string> = {
   SERIAL_MISMATCH: 'Serial mismatch',
 };
 
+export const HEALTH: Record<string, [string, string]> = {
+  ONLINE: ['Online', 'bg-green-100 text-green-800'],
+  STALE: ['Not responding', 'bg-amber-100 text-amber-800'],
+  OFFLINE: ['Offline', 'bg-red-100 text-red-800'],
+  NEVER: ['Never connected', 'bg-gray-100 text-gray-700'],
+  INACTIVE: ['Switched off', 'bg-gray-100 text-gray-500'],
+};
+
+/** "45 min slow", from device time minus server time. */
+export const clockText = (seconds: number) => {
+  const minutes = Math.round(Math.abs(seconds) / 60);
+  return minutes < 1 ? 'Correct' : `${minutes} min ${seconds < 0 ? 'slow' : 'fast'}`;
+};
+
 export const TIMEZONES = ['Asia/Kathmandu', 'Asia/Kolkata', 'UTC'];
 
 /**

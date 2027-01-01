@@ -111,6 +111,7 @@ const RULES: Partial<Record<Prisma.ModelName, ModelRule>> = {
   AttendancePunch: companyOwned,
   AttendancePunchChange: companyOwned,
   AttendanceLeave: companyOwned,
+  AttendancePolicy: companyOwned,
   DeviceSyncLog: companyOwned,
   LocalConnector: companyOwned,
   ConnectorEnrollmentToken: companyOwned,

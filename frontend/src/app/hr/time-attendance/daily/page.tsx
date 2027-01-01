@@ -4,7 +4,8 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import DatePicker from '@/components/DatePicker';
 import { apiClient, getErrorMessage } from '@/lib/api';
-import { useAttendanceScope } from '@/lib/attendance';
+import { useAttendanceScope, clockText } from '@/lib/attendance';
+import DeviceWarnings from '@/components/DeviceWarnings';
 import { appliesToText, Holiday } from '@/lib/holidays';
 import { can, useAuthStore } from '@/stores/authStore';
 import DataTable from '@/components/DataTable';
@@ -12,7 +13,7 @@ import PunchPanel, { Punch } from './punch-panel';
 import LeaveSection, { Leave, PORTION } from './leave-section';
 
 
-type Status = 'PRESENT' | 'ABSENT' | 'NOT_IN' | 'UPCOMING' | 'OFF' | 'HOLIDAY' | 'LEAVE' | 'UNSCHEDULED';
+type Status = 'PRESENT' | 'ABSENT' | 'NOT_IN' | 'UPCOMING' | 'OFF' | 'HOLIDAY' | 'LEAVE' | 'UNSCHEDULED' | 'AWAITING';
 
 const STATUS: Record<Status, [string, string]> = {
   PRESENT: ['Present', 'bg-teal-50 text-teal-800'],
@@ -23,6 +24,7 @@ const STATUS: Record<Status, [string, string]> = {
   HOLIDAY: ['Holiday', 'bg-orange-100 text-orange-800'],
   LEAVE: ['On leave', 'bg-purple-100 text-purple-800'],
   UNSCHEDULED: ['No shift', 'bg-gray-100 text-gray-600'],
+  AWAITING: ['Awaiting data', 'bg-sky-100 text-sky-800'],
 };
 
 type Missing = 'CHECK_IN' | 'CHECK_OUT' | 'BREAK_OUT' | 'BREAK_IN' | 'PUNCH';
@@ -49,6 +51,8 @@ interface Row {
     away: number;
     missing: Missing[];
     worked_on_leave: boolean;
+    awaiting_data: boolean;
+    clock: number;
   };
   break_minutes: number | null;
   shift: { name: string; start_time: string; end_time: string; second_start_time: string | null; second_end_time: string | null } | null;
@@ -70,7 +74,7 @@ const TABS = [
   ['present', 'Present', (r: Row) => r.status === 'PRESENT'],
   ['late', 'Late', (r: Row) => r.flags.late > 0],
   ['missing', 'Absent or not in', (r: Row) => r.status === 'ABSENT' || r.status === 'NOT_IN'],
-  ['check', 'Check punches', (r: Row) => r.flags.missing.length > 0],
+  ['check', 'Check punches', (r: Row) => r.flags.missing.length > 0 || r.flags.clock !== 0],
   ['off', 'Off, holiday or leave', (r: Row) => r.status === 'OFF' || r.status === 'HOLIDAY' || r.status === 'LEAVE'],
 ] as const;
 const chip = 'inline-block rounded-full px-3 py-1 text-xs font-semibold whitespace-nowrap';
@@ -82,6 +86,8 @@ function badges(r: Row) {
   const notes: [string, string][] = [];
   if (r.leave && r.leave.portion !== 'FULL') notes.push([`${PORTION[r.leave.portion]} leave`, 'bg-purple-100 text-purple-800']);
   if (r.flags.worked_on_leave) notes.push(['Worked on leave', 'bg-red-100 text-red-800']);
+  if (r.flags.clock) notes.push([`Clock was ${clockText(r.flags.clock * 60)}`, 'bg-red-100 text-red-800']);
+  if (r.flags.awaiting_data && r.status !== 'AWAITING') notes.push(['Awaiting data', 'bg-sky-100 text-sky-800']);
   if (r.flags.on_break) notes.push(['On break', 'bg-sky-100 text-sky-800']);
   for (const m of r.flags.missing) notes.push([MISSING[m], 'bg-red-100 text-red-800']);
   if (r.flags.long_break) notes.push([`Long break +${mins(r.flags.long_break)}`, 'bg-amber-100 text-amber-800']);
@@ -172,6 +178,7 @@ export default function DailyAttendancePage() {
       </div>
 
       {error && <div className="bg-red-50 border border-red-200 text-red-700 rounded-md px-4 py-3 text-sm">{error}</div>}
+      <DeviceWarnings companyId={companyId} />
       {holidays.length > 0 && (
         <div className="bg-orange-50 border border-orange-200 text-orange-900 rounded-md px-4 py-3 text-sm">
           Holiday: {holidays.map((h) => `${h.name} (${appliesToText(h.targets)})`).join(' · ')}
