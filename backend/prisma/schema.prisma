@@ -1450,6 +1450,7 @@ model ShiftAssignment {
   rotation_id String? // a rotating one has a pattern instead
   weekdays    Int[] // 0 = Sunday
   anchor_day  Int       @default(1) // day of the cycle on start_date
+  works_on_holidays Boolean @default(false) // otherwise a holiday is a day off
   start_date  DateTime
   end_date    DateTime?
   created_at  DateTime  @default(now())

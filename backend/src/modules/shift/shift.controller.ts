@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Access } from '@/common/auth/decorators';
 import { BreakPolicyService } from './break-policy.service';
 import { AssignmentService } from './assignment.service';
-import { AssignmentDto, BreakPolicyDto, RotationDto, ShiftStatusDto, ShiftTemplateDto } from './dto';
+import { AssignmentDto, BreakPolicyDto, RotationDto, ScheduleDaysDto, ShiftStatusDto, ShiftTemplateDto } from './dto';
 import { ScheduleService } from './schedule.service';
 import { ShiftTemplateService } from './shift-template.service';
 
@@ -122,9 +122,19 @@ export class AssignmentController {
     return this.service.create(dto);
   }
 
+  @Patch('shift-assignments/:id')
+  update(@Param('id') id: string, @Body() dto: AssignmentDto) {
+    return this.service.update(id, dto);
+  }
+
   @Delete('shift-assignments/:id')
   remove(@Param('id') id: string) {
     return this.service.remove(id);
+  }
+
+  @Post('schedule/days')
+  setDays(@Body() dto: ScheduleDaysDto) {
+    return this.schedule.setDays(dto);
   }
 
   @Get('schedule')

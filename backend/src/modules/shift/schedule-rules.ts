@@ -8,6 +8,7 @@ export interface Rule {
   weekdays: number[];
   rotation_days: string[] | null;
   anchor_day: number;
+  works_on_holidays: boolean;
   start_date: string; // YYYY-MM-DD
   end_date: string | null;
 }
@@ -24,7 +25,7 @@ const time = (day: string) => Date.parse(`${day}T00:00:00.000Z`);
 
 export const addDays = (day: string, n: number) => new Date(time(day) + n * DAY_MS).toISOString().slice(0, 10);
 
-const matches = (rule: Rule, person: Member) => {
+export const matches = (rule: Rule, person: Member) => {
   if (rule.target_type === 'COMPANY') return true;
   if (rule.target_type === 'EMPLOYEE') return rule.target_id === person.id;
   if (rule.target_type === 'DEPARTMENT') return rule.target_id === person.department_id;
@@ -50,3 +51,7 @@ export function ruleFor(rules: Rule[], person: Member, day: string): Rule | null
       .sort((a, b) => RANK[b.target_type] - RANK[a.target_type] || b.start_date.localeCompare(a.start_date))[0] ?? null
   );
 }
+
+/** Like templateOn, but a holiday is a day off unless the rule says these people work it. */
+export const shiftOn = (rule: Rule, day: string, holiday: boolean): string | null =>
+  holiday && !rule.works_on_holidays ? null : templateOn(rule, day);

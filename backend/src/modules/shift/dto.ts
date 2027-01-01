@@ -78,6 +78,16 @@ export class ShiftStatusDto {
   @IsBoolean() is_active: boolean;
 }
 
+/** A hand change to particular days: a shift, a day off (no template), or back to normal. */
+export class ScheduleDaysDto {
+  @IsString() @IsNotEmpty() company_id: string;
+  @IsArray() @ArrayMaxSize(500) @IsString({ each: true }) employee_ids: string[];
+  @IsString() @IsNotEmpty() from: string;
+  @IsString() @IsNotEmpty() to: string;
+  @IsOptional() @IsString() template_id?: string | null;
+  @IsOptional() @IsBoolean() reset?: boolean;
+}
+
 export class RotationDto {
   @IsString() @IsNotEmpty() company_id: string;
   @IsString() @IsNotEmpty() @MaxLength(80) name: string;
@@ -94,6 +104,7 @@ export class AssignmentDto {
   @IsOptional() @IsString() rotation_id?: string | null;
   @IsOptional() @IsArray() @ArrayMaxSize(7) @IsInt({ each: true }) @Min(0, { each: true }) @Max(6, { each: true }) weekdays?: number[];
   @IsOptional() @IsInt() @Min(1) @Max(42) anchor_day?: number;
+  @IsOptional() @IsBoolean() works_on_holidays?: boolean;
   @IsString() @IsNotEmpty() start_date: string;
   @IsOptional() @IsString() end_date?: string | null;
 }

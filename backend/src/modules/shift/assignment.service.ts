@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { PrismaService } from '@/common/database/prisma.service';
 import { fromDay, isDay, toDay } from '../holiday/holiday-dates';
 import { AssignmentDto, RotationDto } from './dto';
-import { addDays } from './schedule-rules';
+import { addDays, matches, Member, Rule, ruleFor } from './schedule-rules';
 import { ScheduleService, today } from './schedule.service';
 
 @Injectable()
@@ -68,8 +68,25 @@ export class AssignmentService {
       include: { template: { select: { name: true } }, rotation: { select: { name: true } } },
       orderBy: [{ start_date: 'desc' }, { created_at: 'desc' }],
     });
-    return rows.map(({ template, rotation, ...a }) => ({
+    const people = (await this.schedule.members(companyId)) as Member[];
+    const rules = rows.map((a) => ({
       ...a,
+      start_date: toDay(a.start_date),
+      end_date: a.end_date ? toDay(a.end_date) : null,
+    })) as unknown as Rule[];
+    const now = today();
+
+    return rows.map(({ template, rotation, ...a }, i) => ({
+      ...a,
+      // People it is meant to cover who follow another, more specific assignment instead.
+      overridden_count:
+        a.target_type === 'EMPLOYEE' || (rules[i].end_date && rules[i].end_date < now)
+          ? 0
+          : people.filter((p) => {
+              const day = rules[i].start_date > now ? rules[i].start_date : now;
+              const winner = matches(rules[i], p) && ruleFor(rules, p, day);
+              return !!winner && winner.id !== a.id && winner.target_type !== a.target_type;
+            }).length,
       start_date: toDay(a.start_date),
       end_date: a.end_date ? toDay(a.end_date) : null,
       target_name: a.target_type === 'COMPANY' ? 'Everyone' : (all.get(a.target_id) ?? 'Removed'),
@@ -87,16 +104,7 @@ export class AssignmentService {
     if (end && end < dto.start_date) throw new BadRequestException('The end date is before the start date.');
     await this.checkTarget(company_id, target_type, target_id);
 
-    if (!!dto.template_id === !!dto.rotation_id) throw new BadRequestException('Choose either a shift or a rotation.');
-    if (dto.template_id) {
-      if (!dto.weekdays?.length) throw new BadRequestException('Choose the working days.');
-      const template = await this.prisma.shiftTemplate.findFirst({ where: { id: dto.template_id, company_id, is_active: true, removed_at: null } });
-      if (!template) throw new BadRequestException('Shift not found or inactive.');
-    } else {
-      const rotation = await this.prisma.rotationPattern.findFirst({ where: { id: dto.rotation_id, company_id, is_active: true } });
-      if (!rotation) throw new BadRequestException('Rotation not found or inactive.');
-      if ((dto.anchor_day ?? 1) > rotation.days.length) throw new BadRequestException(`This rotation has ${rotation.days.length} days.`);
-    }
+    await this.checkWork(dto);
 
     const overlapping = await this.prisma.shiftAssignment.findMany({
       where: {
@@ -122,10 +130,7 @@ export class AssignmentService {
           company_id,
           target_type,
           target_id,
-          template_id: dto.template_id || null,
-          rotation_id: dto.rotation_id || null,
-          weekdays: dto.template_id ? [...new Set(dto.weekdays)] : [],
-          anchor_day: dto.rotation_id ? (dto.anchor_day ?? 1) : 1,
+          ...this.work(dto),
           start_date: fromDay(dto.start_date),
           end_date: end ? fromDay(end) : null,
         },
@@ -133,6 +138,82 @@ export class AssignmentService {
     ]);
     await this.schedule.regenerate(company_id);
     return row;
+  }
+
+  /**
+   * Changes what an assignment gives, not who it is for. Days up to today keep their shift.
+   * The start date can move only while the assignment has not begun.
+   */
+  async update(id: string, dto: AssignmentDto) {
+    const row = await this.prisma.shiftAssignment.findFirst({ where: { id } });
+    if (!row) throw new NotFoundException('Assignment not found');
+    const now = today();
+    if (row.end_date && toDay(row.end_date) < now) throw new BadRequestException('This assignment has ended and cannot be changed.');
+    const oldStart = toDay(row.start_date);
+    const started = oldStart <= now;
+    const start = started ? oldStart : dto.start_date;
+    const end = dto.end_date || null;
+    if (!isDay(start) || (end && !isDay(end))) throw new BadRequestException('Enter valid dates.');
+    if (end && end < start) throw new BadRequestException('The end date is before the start date.');
+    if (started && end && end < now) throw new BadRequestException('The end date cannot be in the past.');
+    if (!started && start <= now) throw new BadRequestException('The start date must stay after today.');
+    await this.checkWork({ ...dto, company_id: row.company_id });
+
+    // An assignment that was closed to make room for this one follows its start date.
+    const previous = await this.prisma.shiftAssignment.findFirst({
+      where: { company_id: row.company_id, target_type: row.target_type, target_id: row.target_id, id: { not: id }, end_date: fromDay(addDays(oldStart, -1)) },
+    });
+    const clash = await this.prisma.shiftAssignment.findFirst({
+      where: {
+        company_id: row.company_id,
+        target_type: row.target_type,
+        target_id: row.target_id,
+        id: { notIn: previous ? [id, previous.id] : [id] },
+        start_date: end ? { lte: fromDay(end) } : undefined,
+        OR: [{ end_date: null }, { end_date: { gte: fromDay(start) } }],
+      },
+    });
+    if (clash) throw new BadRequestException(`These dates overlap their assignment from ${toDay(clash.start_date)}.`);
+    if (previous && start <= toDay(previous.start_date)) {
+      throw new BadRequestException(`They have an earlier assignment from ${toDay(previous.start_date)}. Start after it.`);
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (previous && start !== oldStart) {
+        await tx.shiftAssignment.update({ where: { id: previous.id }, data: { end_date: fromDay(addDays(start, -1)) } });
+      }
+      return tx.shiftAssignment.update({
+        where: { id },
+        data: { ...this.work(dto), start_date: fromDay(start), end_date: end ? fromDay(end) : null },
+      });
+    });
+    await this.schedule.regenerate(row.company_id);
+    return updated;
+  }
+
+  /** The chosen shift or rotation must be usable by this company. */
+  private async checkWork(dto: AssignmentDto) {
+    const { company_id } = dto;
+    if (!!dto.template_id === !!dto.rotation_id) throw new BadRequestException('Choose either a shift or a rotation.');
+    if (dto.template_id) {
+      if (!dto.weekdays?.length) throw new BadRequestException('Choose the working days.');
+      const template = await this.prisma.shiftTemplate.findFirst({ where: { id: dto.template_id, company_id, is_active: true, removed_at: null } });
+      if (!template) throw new BadRequestException('Shift not found or inactive.');
+    } else {
+      const rotation = await this.prisma.rotationPattern.findFirst({ where: { id: dto.rotation_id, company_id, is_active: true } });
+      if (!rotation) throw new BadRequestException('Rotation not found or inactive.');
+      if ((dto.anchor_day ?? 1) > rotation.days.length) throw new BadRequestException(`This rotation has ${rotation.days.length} days.`);
+    }
+  }
+
+  private work(dto: AssignmentDto) {
+    return {
+      template_id: dto.template_id || null,
+      rotation_id: dto.rotation_id || null,
+      weekdays: dto.template_id ? [...new Set(dto.weekdays)] : [],
+      anchor_day: dto.rotation_id ? (dto.anchor_day ?? 1) : 1,
+      works_on_holidays: dto.works_on_holidays ?? false,
+    };
   }
 
   /** Days already worked keep their shift; only today's empty days and later ones change. */

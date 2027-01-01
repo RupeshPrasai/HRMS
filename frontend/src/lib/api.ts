@@ -387,6 +387,14 @@ class ApiClient {
     return this.client.post('/attendance/shift-assignments', data);
   }
 
+  async updateShiftAssignment(id: string, data: object) {
+    return this.client.patch(`/attendance/shift-assignments/${id}`, data);
+  }
+
+  async setScheduleDays(data: object) {
+    return this.client.post('/attendance/schedule/days', data);
+  }
+
   async removeShiftAssignment(id: string) {
     return this.client.delete(`/attendance/shift-assignments/${id}`);
   }

@@ -22,6 +22,7 @@ const MODE_KEY = 'datePickerCalendar';
 const MODE_EVENT = 'date-picker-calendar-changed';
 const AD_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+const WEEKDAYS_LONG = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const AD_MIN_YEAR = 1944;
 const AD_MAX_YEAR = 2100;
 
@@ -114,7 +115,7 @@ const anchorView = (m: Mode, iso: string) => {
   return { y: bs.year, m: bs.month };
 };
 
-const showDate = (mode: Mode, iso: string) => {
+export const showDate = (mode: Mode, iso: string) => {
   if (!iso || mode === 'AD') return iso;
   const bs = isoToBs(iso);
   return bs ? `${bs.year}-${pad(bs.month + 1)}-${pad(bs.day)}` : iso;
@@ -450,3 +451,85 @@ export function DateRangePicker({
     </div>
   );
 }
+
+/** The Sunday that starts the week of the given date. */
+export const weekStart = (iso: string) => {
+  const d = fromIso(iso);
+  d.setDate(d.getDate() - d.getDay());
+  return toIso(d);
+};
+const weekEnd = (start: string) => {
+  const d = fromIso(start);
+  d.setDate(d.getDate() + 6);
+  return toIso(d);
+};
+
+interface WeekProps {
+  /** The Sunday of the chosen week, as an AD ISO date. */
+  value: string;
+  onChange: (start: string) => void;
+  className?: string;
+}
+
+/** A date range that is always one whole week, Sunday to Saturday: picking any day picks its week. */
+export function WeekRangePicker({ value, onChange, className = '' }: WeekProps) {
+  const { open, setOpen, ref } = usePopup();
+  const [mode, setMode] = useCalendarMode();
+  const [view, setView] = useState<{ y: number; m: number }>({ y: 0, m: 0 });
+  const end = weekEnd(value);
+
+  const openPicker = () => {
+    setView(anchorView(mode, value));
+    setOpen(true);
+  };
+  const toggleMode = () => {
+    const next: Mode = mode === 'AD' ? 'BS' : 'AD';
+    setMode(next);
+    setView(anchorView(next, value));
+  };
+  const pick = (iso: string) => {
+    onChange(weekStart(iso));
+    setOpen(false);
+  };
+
+  return (
+    <div className="relative" ref={ref}>
+      <button type="button" data-date-field aria-label="Week" onClick={openPicker} className={`flex items-center justify-between gap-2 text-left ${className}`}>
+        <span className="whitespace-nowrap">{`${showDate(mode, value)} → ${showDate(mode, end)}`}</span>
+        <span className="flex items-center gap-2" aria-hidden="true">
+          <CalendarFlag mode={mode} className="h-4" />
+          <span>📅</span>
+        </span>
+      </button>
+
+      {open && (
+        <CalendarPopup
+          mode={mode}
+          onToggleMode={toggleMode}
+          view={view}
+          setView={setView}
+          isSelected={(iso) => iso === value || iso === end}
+          isBetween={(iso) => iso > value && iso < end}
+          blocked={() => false}
+          onPick={pick}
+          footer={
+            <>
+              <span className="text-gray-500">Pick any day of the week</span>
+              <button type="button" onClick={() => pick(toIso(new Date()))} className={footerButton}>
+                This week
+              </button>
+            </>
+          }
+        />
+      )}
+    </div>
+  );
+}
+
+/** A column heading for one day in the chosen calendar, e.g. "Sun, Jan 3" or "Sun, Poush 19". */
+export const dayTitle = (mode: Mode, iso: string) => {
+  const date = fromIso(iso);
+  const weekday = WEEKDAYS_LONG[date.getDay()];
+  const bs = mode === 'BS' ? isoToBs(iso) : null;
+  return bs ? `${weekday}, ${BS_MONTH_NAMES[bs.month]} ${bs.day}` : `${weekday}, ${AD_MONTHS[date.getMonth()].slice(0, 3)} ${date.getDate()}`;
+};

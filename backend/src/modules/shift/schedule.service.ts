@@ -1,10 +1,11 @@
-import { BadRequestException, Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '@/common/database/prisma.service';
 import { DEFAULT_TIMEZONE, utcToLocal } from '../attendance/local-day';
 import { HolidayService } from '../holiday/holiday.service';
 import { fromDay, isDay, toDay } from '../holiday/holiday-dates';
 import { checkShift, ShiftShape } from './shift-time';
-import { addDays, Member, Rule, ruleFor, templateOn } from './schedule-rules';
+import { ScheduleDaysDto } from './dto';
+import { addDays, Member, Rule, ruleFor, shiftOn } from './schedule-rules';
 
 export const HORIZON_DAYS = 84; // 12 weeks (ARC-01)
 const REFRESH_MS = 60 * 60 * 1000;
@@ -13,11 +14,15 @@ export const today = () => utcToLocal(new Date(), DEFAULT_TIMEZONE).date;
 
 /** Keeps the dated shifts of the coming weeks in step with the assignments. */
 @Injectable()
-export class ScheduleService implements OnApplicationBootstrap, OnModuleDestroy {
+export class ScheduleService implements OnModuleInit, OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger('Schedule');
   private timer: NodeJS.Timeout;
 
   constructor(private prisma: PrismaService, private holidays: HolidayService) {}
+
+  onModuleInit() {
+    this.holidays.onChange((companyId) => this.regenerate(companyId));
+  }
 
   onApplicationBootstrap() {
     // Picks up new joiners, transfers and the next day of the horizon.
@@ -79,18 +84,20 @@ export class ScheduleService implements OnApplicationBootstrap, OnModuleDestroy 
       weekdays: a.weekdays,
       rotation_days: a.rotation?.days ?? null,
       anchor_day: a.anchor_day,
+      works_on_holidays: a.works_on_holidays,
       start_date: toDay(a.start_date),
       end_date: a.end_date ? toDay(a.end_date) : null,
     }));
     const shifts = new Map(templates.map((t) => [t.id, this.snapshot(t)]));
 
+    const days = Array.from({ length: HORIZON_DAYS }, (_, i) => addDays(first, i));
+    const holidays = await this.holidays.forDays(companyId, days, people);
     const rows = [];
-    for (let i = 0; i < HORIZON_DAYS; i++) {
-      const day = addDays(first, i);
+    for (const [i, day] of days.entries()) {
       for (const person of people as Member[]) {
         const rule = ruleFor(rules, person, day);
         if (!rule) continue;
-        const templateId = templateOn(rule, day);
+        const templateId = shiftOn(rule, day, !!holidays[i].get(person.id));
         rows.push({
           company_id: companyId,
           employee_id: person.id,
@@ -107,6 +114,49 @@ export class ScheduleService implements OnApplicationBootstrap, OnModuleDestroy 
       // Skips today's existing rows and days set by hand.
       this.prisma.scheduledShift.createMany({ data: rows, skipDuplicates: true }),
     ]);
+  }
+
+  /**
+   * Sets particular days by hand. These are marked as changed, so generating from assignments
+   * leaves them alone until they are put back to normal. Past days cannot be changed.
+   */
+  async setDays(dto: ScheduleDaysDto) {
+    const { company_id, from, to } = dto;
+    if (!isDay(from) || !isDay(to) || to < from) throw new BadRequestException('Enter valid dates.');
+    if (from < today()) throw new BadRequestException('Past days cannot be changed.');
+    if (to > addDays(from, HORIZON_DAYS - 1)) throw new BadRequestException(`Change at most ${HORIZON_DAYS} days at once.`);
+    const members = new Set((await this.members(company_id)).map((p) => p.id));
+    const ids = [...new Set(dto.employee_ids)];
+    if (!ids.length || ids.some((id) => !members.has(id))) throw new BadRequestException('Choose active employees of this company.');
+
+    const where = { company_id, employee_id: { in: ids }, date: { gte: fromDay(from), lte: fromDay(to) } };
+    if (dto.reset) {
+      await this.prisma.scheduledShift.deleteMany({ where: { ...where, changed: true } });
+      await this.regenerate(company_id);
+      return { changed: ids.length };
+    }
+
+    let shift = {};
+    if (dto.template_id) {
+      const template = await this.prisma.shiftTemplate.findFirst({
+        where: { id: dto.template_id, company_id, is_active: true, removed_at: null },
+        include: { breaks: true, break_policy: { include: { rules: true } } },
+      });
+      if (!template) throw new BadRequestException('Shift not found or inactive.');
+      shift = this.snapshot(template);
+    }
+
+    const rows = [];
+    for (let day = from; day <= to; day = addDays(day, 1)) {
+      for (const employee_id of ids) {
+        rows.push({ company_id, employee_id, date: fromDay(day), source: 'MANUAL', changed: true, ...shift });
+      }
+    }
+    await this.prisma.$transaction([
+      this.prisma.scheduledShift.deleteMany({ where }),
+      this.prisma.scheduledShift.createMany({ data: rows }),
+    ]);
+    return { changed: ids.length };
   }
 
   private snapshot(template: any) {
@@ -142,7 +192,7 @@ export class ScheduleService implements OnApplicationBootstrap, OnModuleDestroy 
         where: { company_id: companyId, date: { gte: fromDay(from), lte: fromDay(dates[days - 1]) } },
       }),
     ]);
-    const holidays = await Promise.all(dates.map((day) => this.holidays.forDay(companyId, day, people)));
+    const holidays = await this.holidays.forDays(companyId, dates, people);
     const byKey = new Map(shifts.map((s) => [`${s.employee_id}|${toDay(s.date)}`, s]));
     return {
       dates,
@@ -157,6 +207,7 @@ export class ScheduleService implements OnApplicationBootstrap, OnModuleDestroy 
             shift: s?.template_id ? { name: s.name, start_time: s.start_time, end_time: s.end_time, second_start_time: s.second_start_time, second_end_time: s.second_end_time } : null,
             off: !!s && !s.template_id,
             source: s?.source ?? null,
+            changed: s?.changed ?? false,
           };
         }),
       })),

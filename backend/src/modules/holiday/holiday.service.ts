@@ -10,7 +10,18 @@ const targetKey = (targets: { type: string; target_id: string }[]) =>
 
 @Injectable()
 export class HolidayService {
+  private listeners: ((companyId: string) => Promise<void>)[] = [];
+
   constructor(private prisma: PrismaService) {}
+
+  /** For modules that build on the holidays. This one stays unaware of them. */
+  onChange(listener: (companyId: string) => Promise<void>) {
+    this.listeners.push(listener);
+  }
+
+  private async changed(companyId: string) {
+    for (const listener of this.listeners) await listener(companyId);
+  }
 
   private live(companyId: string) {
     return this.prisma.holiday.findMany({ where: { company_id: companyId, removed_at: null }, include: { targets: true } });
@@ -83,6 +94,7 @@ export class HolidayService {
         }),
       ),
     );
+    if (fresh.length) await this.changed(dto.company_id);
     return { added: fresh.length, skipped: dto.holidays.length - fresh.length };
   }
 
@@ -94,12 +106,14 @@ export class HolidayService {
       where: { id },
       data: { ...this.fields(dto), targets: { deleteMany: {}, create: this.unique(dto.targets) } },
     });
+    await this.changed(row.company_id);
     return { id };
   }
 
   async remove(id: string) {
-    await this.find(id);
+    const row = await this.find(id);
     await this.prisma.holiday.update({ where: { id }, data: { removed_at: new Date() } });
+    await this.changed(row.company_id);
     return { id };
   }
 
@@ -108,14 +122,22 @@ export class HolidayService {
    * day's holidays as a whole. Read only.
    */
   async forDay(companyId: string, day: string, people: Person[]) {
-    const holidays = (await this.live(companyId)).filter((h) => {
-      const when = occurrence(h, Number(day.slice(0, 4)));
-      return !!when && when.start <= day && day <= when.end;
+    return (await this.forDays(companyId, [day], people))[0];
+  }
+
+  /** The same for several days, reading the holidays once. */
+  async forDays(companyId: string, days: string[], people: Person[]) {
+    const all = await this.live(companyId);
+    const locations = await this.targetNames(all.flatMap((h) => h.targets.filter((t) => t.type === 'location')));
+    return days.map((day) => {
+      const holidays = all.filter((h) => {
+        const when = occurrence(h, Number(day.slice(0, 4)));
+        return !!when && when.start <= day && day <= when.end;
+      });
+      return new Map(
+        people.map((p) => [p.id, holidays.find((h) => appliesTo(h.targets, p, locations))?.name ?? null] as const),
+      );
     });
-    const locations = await this.targetNames(holidays.flatMap((h) => h.targets.filter((t) => t.type === 'location')));
-    return new Map(
-      people.map((p) => [p.id, holidays.find((h) => appliesTo(h.targets, p, locations))?.name ?? null] as const),
-    );
   }
 
   private async find(id: string) {

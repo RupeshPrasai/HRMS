@@ -1,8 +1,8 @@
-import { addDays, Rule, ruleFor, templateOn } from './schedule-rules';
+import { addDays, Rule, ruleFor, shiftOn, templateOn } from './schedule-rules';
 
 const rule = (patch: Partial<Rule>): Rule => ({
   id: 'r', target_type: 'COMPANY', target_id: null, template_id: 'day', weekdays: [0, 1, 2, 3, 4, 5],
-  rotation_days: null, anchor_day: 1, start_date: '2027-01-01', end_date: null, ...patch,
+  rotation_days: null, anchor_day: 1, works_on_holidays: false, start_date: '2027-01-01', end_date: null, ...patch,
 });
 const person = { id: 'e1', department_id: 'd1', location_ids: ['l1'] };
 const six = rule({ rotation_days: ['M', 'M', 'E', 'E', 'N', ''], start_date: '2027-01-29' });
@@ -21,6 +21,13 @@ describe('schedule rules', () => {
   it('gives a fixed shift on its weekdays only', () => {
     expect(templateOn(rule({}), '2027-01-01')).toBe('day'); // Friday
     expect(templateOn(rule({}), '2027-01-02')).toBeNull(); // Saturday
+  });
+
+  it('makes a holiday a day off unless the rule works holidays', () => {
+    expect(shiftOn(rule({}), '2027-01-01', true)).toBeNull();
+    expect(shiftOn(rule({}), '2027-01-01', false)).toBe('day');
+    expect(shiftOn(rule({ works_on_holidays: true }), '2027-01-01', true)).toBe('day');
+    expect(shiftOn(rule({ works_on_holidays: true }), '2027-01-02', true)).toBeNull(); // still not a working weekday
   });
 
   it('prefers the most specific rule, then the newest, and respects dates', () => {
