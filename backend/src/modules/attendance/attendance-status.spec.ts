@@ -29,9 +29,9 @@ describe('attendance against the shift', () => {
     expect(evaluate({ ...base, punches: punches(at(9)), now: at(19) }).flags.missing).toEqual(['CHECK_OUT']);
   });
 
-  it('judges a half day against its own half', () => {
-    const r = evaluate({ ...base, punches: punches(at(14, 20), at(17)) });
-    expect(r).toMatchObject({ expected_minutes: 210, flags: { half_day: 'SECOND', late: 20, left_early: 0 } });
+  it('calls leaving at lunch early, and arriving after it late', () => {
+    expect(evaluate({ ...base, punches: punches(at(9), at(13)) }).flags.left_early).toBe(240);
+    expect(evaluate({ ...base, punches: punches(at(14), at(17)) })).toMatchObject({ expected_minutes: 420, flags: { late: 300 } });
   });
 
   it('tells days off, holidays and unrostered people apart', () => {

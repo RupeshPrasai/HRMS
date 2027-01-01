@@ -6,7 +6,7 @@ const punches = (...times: string[]) => times.map((t) => ({ id: t, at: at(t), di
 const shift: PlannedShift = { start_time: '09:00', end_time: '17:00', counted_minutes: 420, breaks: [{ paid: false, after_minutes: 240, length_minutes: 60 }] };
 const read = (times: string[], now = '20:00', s: PlannedShift | null = shift) => {
   const r = readPunches(punches(...times), s, at(now));
-  return { in: r.arrival?.id ?? null, out: r.departure?.id ?? null, missing: r.missing, half: r.half_day, worked: r.worked_minutes, long: r.long_break, away: r.away, onBreak: r.on_break };
+  return { in: r.arrival?.id ?? null, out: r.departure?.id ?? null, missing: r.missing, worked: r.worked_minutes, long: r.long_break, away: r.away, onBreak: r.on_break };
 };
 
 describe('reading a day of punches', () => {
@@ -27,15 +27,15 @@ describe('reading a day of punches', () => {
     expect(read(['09:00', '14:00', '17:00'])).toMatchObject({ missing: ['BREAK_OUT'], worked: 420 });
   });
 
-  it('recognises either half of the day', () => {
-    expect(read(['09:00', '13:00'])).toMatchObject({ half: 'FIRST', worked: 240, missing: [] });
-    expect(read(['14:00', '17:00'])).toMatchObject({ half: 'SECOND', worked: 180, missing: [] });
-    expect(read(['09:00', '15:00'])).toMatchObject({ half: null, out: '15:00' });
-    expect(read(['12:00', '17:00'])).toMatchObject({ half: null, in: '12:00' });
+  it('takes two punches as arrival and departure, however much of the shift they cover', () => {
+    expect(read(['09:00', '13:00'])).toMatchObject({ in: '09:00', out: '13:00', worked: 240, missing: [] });
+    expect(read(['14:00', '17:00'])).toMatchObject({ in: '14:00', out: '17:00', worked: 180, missing: [] });
+    expect(read(['09:00', '15:00'])).toMatchObject({ out: '15:00' });
+    expect(read(['12:00', '17:00'])).toMatchObject({ in: '12:00' });
   });
 
-  it('does not call anything missing or half a day while the shift is running', () => {
-    expect(read(['09:00', '13:00'], '13:20')).toMatchObject({ half: null, out: null, onBreak: true, missing: [] });
+  it('does not call anything missing while the shift is running', () => {
+    expect(read(['09:00', '13:00'], '13:20')).toMatchObject({ out: null, onBreak: true, missing: [] });
     expect(read(['09:00', '13:00', '14:00'], '15:00')).toMatchObject({ missing: [], onBreak: false });
     expect(read(['09:00'], '11:00')).toMatchObject({ in: '09:00', missing: [] });
   });
@@ -59,7 +59,13 @@ describe('reading a day of punches', () => {
     const split = { start_time: '08:00', end_time: '12:00', second_start_time: '16:00', second_end_time: '20:00', counted_minutes: 480 };
     expect(read(['08:00', '20:00'], '23:00', split).worked).toBe(480);
     expect(read(['08:00', '12:00', '16:00', '20:00'], '23:00', split)).toMatchObject({ worked: 480, missing: [] });
-    expect(read(['08:00', '12:00'], '23:00', split).half).toBe('FIRST');
+    expect(read(['08:00', '12:00'], '23:00', split)).toMatchObject({ out: '12:00', worked: 240 });
+  });
+
+  it('expects no break punches on a shift without breaks', () => {
+    const plain = { ...shift, breaks: [] };
+    expect(read(['09:00', '13:00', '17:00'], '20:00', plain)).toMatchObject({ in: '09:00', out: '17:00', missing: [], onBreak: false, worked: 480 });
+    expect(read(['09:00', '11:00', '11:30', '17:00'], '20:00', plain)).toMatchObject({ away: 30, worked: 450 });
   });
 
   it('pairs punches on a day with no shift', () => {

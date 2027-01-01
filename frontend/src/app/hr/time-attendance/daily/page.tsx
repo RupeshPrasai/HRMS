@@ -15,7 +15,7 @@ interface Punch {
   direction: string;
   device: string | null;
   source: string;
-  role?: 'CHECK_IN' | 'BREAK_OUT' | 'BREAK_IN' | 'CHECK_OUT' | 'REPEAT';
+  role?: 'CHECK_IN' | 'BREAK_OUT' | 'BREAK_IN' | 'CHECK_OUT' | 'REPEAT' | 'EXTRA';
 }
 
 type Status = 'PRESENT' | 'ABSENT' | 'NOT_IN' | 'UPCOMING' | 'OFF' | 'HOLIDAY' | 'LEAVE' | 'UNSCHEDULED';
@@ -34,7 +34,7 @@ const STATUS: Record<Status, [string, string]> = {
 type Missing = 'CHECK_IN' | 'CHECK_OUT' | 'BREAK_OUT' | 'BREAK_IN' | 'PUNCH';
 
 const MISSING: Record<Missing, string> = { CHECK_IN: 'No check-in', CHECK_OUT: 'No check-out', BREAK_OUT: 'No break-out', BREAK_IN: 'No break-in', PUNCH: 'Missing a punch' };
-const ROLE = { CHECK_IN: 'Check-in', BREAK_OUT: 'Break out', BREAK_IN: 'Break in', CHECK_OUT: 'Check-out', REPEAT: 'Repeat, ignored' };
+const ROLE = { CHECK_IN: 'Check-in', BREAK_OUT: 'Break out', BREAK_IN: 'Break in', CHECK_OUT: 'Check-out', REPEAT: 'Repeat, ignored', EXTRA: 'Not used' };
 
 interface Row {
   key: string;
@@ -47,7 +47,6 @@ interface Row {
     left_early: number;
     early: number;
     stayed_late: number;
-    half_day: 'FIRST' | 'SECOND' | null;
     on_break: boolean;
     long_break: number;
     away: number;
@@ -83,7 +82,6 @@ const mins = (m: number) => (m < 60 ? `${m} min` : hours(m));
 function badges(r: Row) {
   if (!r.status) return <span className="text-gray-400">—</span>;
   const notes: [string, string][] = [];
-  if (r.flags.half_day) notes.push([`Half day (${r.flags.half_day === 'FIRST' ? 'first' : 'second'} half)`, 'bg-indigo-100 text-indigo-800']);
   if (r.flags.on_break) notes.push(['On break', 'bg-sky-100 text-sky-800']);
   for (const m of r.flags.missing) notes.push([MISSING[m], 'bg-red-100 text-red-800']);
   if (r.flags.long_break) notes.push([`Long break +${mins(r.flags.long_break)}`, 'bg-amber-100 text-amber-800']);

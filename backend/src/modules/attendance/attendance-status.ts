@@ -109,7 +109,6 @@ export function evaluate({ shift, holiday, onLeave, punches, now }: Input) {
     left_early: 0,
     early: 0,
     stayed_late: 0,
-    half_day: read.half_day,
     on_break: read.on_break,
     long_break: read.long_break,
     away: read.away,
@@ -120,7 +119,7 @@ export function evaluate({ shift, holiday, onLeave, punches, now }: Input) {
     flags,
     worked_minutes: read.worked_minutes,
     break_minutes: read.break_minutes,
-    expected_minutes: shift ? Math.round(shift.counted_minutes / (read.half_day ? 2 : 1)) : null,
+    expected_minutes: shift ? shift.counted_minutes : null,
     arrival: read.arrival?.id ?? null,
     departure: read.departure?.id ?? null,
     roles: read.roles,
@@ -143,17 +142,15 @@ export function evaluate({ shift, holiday, onLeave, punches, now }: Input) {
   }
 
   result.status = 'PRESENT';
-  // A half day is measured against its own half. Whole minutes: 09:00:40 is still 09:00.
-  const from = read.half_day === 'SECOND' ? p.secondHalfStart : start;
-  const until = read.half_day === 'FIRST' ? p.firstHalfEnd : end;
+  // Whole minutes: 09:00:40 is still 09:00.
   if (read.arrival) {
-    const after = Math.floor(read.arrival.at - from);
+    const after = Math.floor(read.arrival.at) - start;
     if (after > (shift.late_after_minutes ?? 0)) flags.late = after;
     if (shift.early_start_minutes != null && -after > shift.early_start_minutes) flags.early = -after;
   }
   // Judged only once the shift is over, so a punch going out to lunch is not an early departure.
   if (read.departure && now >= end) {
-    const before = Math.floor(until - read.departure.at);
+    const before = end - Math.floor(read.departure.at);
     if (before > (shift.left_early_minutes ?? 0)) flags.left_early = before;
     if (shift.stayed_late_minutes != null && -before > shift.stayed_late_minutes) flags.stayed_late = -before;
   }

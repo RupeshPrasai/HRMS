@@ -10,7 +10,7 @@ export interface Punch {
   direction: string;
 }
 
-export type Role = 'CHECK_IN' | 'BREAK_OUT' | 'BREAK_IN' | 'CHECK_OUT' | 'REPEAT';
+export type Role = 'CHECK_IN' | 'BREAK_OUT' | 'BREAK_IN' | 'CHECK_OUT' | 'REPEAT' | 'EXTRA';
 export type Missing = 'CHECK_IN' | 'CHECK_OUT' | 'BREAK_OUT' | 'BREAK_IN' | 'PUNCH';
 
 interface Break {
@@ -51,7 +51,7 @@ export function windows(s: PlannedShift): [number, number][] {
   return result;
 }
 
-/** The shift's start, end, breaks and where its two halves meet. */
+/** The shift's start, end and breaks. */
 export function plan(shift: PlannedShift) {
   const w = windows(shift);
   const start = w[0][0];
@@ -65,11 +65,7 @@ export function plan(shift: PlannedShift) {
   // The gap of a split shift is an unpaid break.
   if (w.length > 1) breaks.push({ from: w[0][1], to: w[1][0], paid: false, auto: true });
 
-  // A half day ends or begins at the main break when one sits near the middle of the shift.
-  const middle = (start + end) / 2;
-  const off = (b: Break) => Math.abs((b.from + b.to) / 2 - middle);
-  const main = breaks.filter((b) => !b.paid && off(b) <= 90).sort((a, b) => off(a) - off(b))[0];
-  return { start, end, middle, breaks, firstHalfEnd: main?.from ?? middle, secondHalfStart: main?.to ?? middle };
+  return { start, end, middle: (start + end) / 2, breaks };
 }
 
 export function readPunches(punches: Punch[], shift: PlannedShift | null | undefined, now: number) {
@@ -92,17 +88,9 @@ export function readPunches(punches: Punch[], shift: PlannedShift | null | undef
   const atBreak = (at: number, edge: number) =>
     !!p && p.breaks.some((b) => [b.from, b.to].some((t) => Math.abs(at - t) <= NEAR && Math.abs(at - t) < Math.abs(at - edge)));
 
-  let half: 'FIRST' | 'SECOND' | null = null;
-  if (p && count === 2 && !(keyed && first.direction === 'OUT')) {
-    const near = (at: number, time: number, other: number) => Math.abs(at - time) <= NEAR && Math.abs(at - time) < Math.abs(at - other);
-    // Leaving at the half point is only a half day once the shift is over; before that it is a break.
-    if (now >= p.end && near(final.at, p.firstHalfEnd, p.end) && Math.abs(first.at - p.start) < Math.abs(first.at - p.secondHalfStart)) half = 'FIRST';
-    else if (near(first.at, p.secondHalfStart, p.start) && Math.abs(final.at - p.end) < Math.abs(final.at - p.firstHalfEnd)) half = 'SECOND';
-  }
-
   let arrival: Punch | null = first ?? null;
   let departure: Punch | null = count > 1 ? final : null;
-  if (!half && count) {
+  if (count) {
     const onlyOut = count === 1 && (keyed ? false : !!p && now >= p.end && first.at > p.middle);
     if (onlyOut || (count === 1 && first.direction === 'OUT' && !!p && first.at > p.middle)) {
       arrival = null;
@@ -128,7 +116,9 @@ export function readPunches(punches: Punch[], shift: PlannedShift | null | undef
     roles[between[i + 1].id] = 'BREAK_IN';
     gaps.push([between[i].at, between[i + 1].at]);
   }
-  if (between.length % 2) {
+  // A shift with no breaks expects nothing in between, so an odd punch there is just not used.
+  if (between.length % 2 && p && !p.breaks.length) roles[between[between.length - 1].id] = 'EXTRA';
+  else if (between.length % 2) {
     const lone = between[between.length - 1];
     const nearest = p?.breaks.slice().sort((a, b) => Math.min(Math.abs(lone.at - a.from), Math.abs(lone.at - a.to)) - Math.min(Math.abs(lone.at - b.from), Math.abs(lone.at - b.to)))[0];
     const returning = !!nearest && Math.abs(lone.at - nearest.to) < Math.abs(lone.at - nearest.from);
@@ -167,7 +157,6 @@ export function readPunches(punches: Punch[], shift: PlannedShift | null | undef
     departure,
     roles,
     missing,
-    half_day: half,
     on_break: onBreak,
     long_break: longBreak,
     away: p ? Math.floor(away) : 0,
