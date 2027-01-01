@@ -5,7 +5,7 @@ import { MouseEvent, useEffect, useMemo, useState } from 'react';
 import { apiClient, getErrorMessage } from '@/lib/api';
 import { addDays, Rotation, todayText } from '@/lib/shifts';
 import DataTable from '@/components/DataTable';
-import DatePicker, { dayParts, monthRange, MonthPicker, useCalendarMode, weekStart, WeekRangePicker } from '@/components/DatePicker';
+import DatePicker, { showDate, dayParts, monthRange, MonthPicker, useCalendarMode, weekStart, WeekRangePicker } from '@/components/DatePicker';
 import SearchableSelect from '@/components/SearchableSelect';
 import ChangeShiftDialog from './change-shift-dialog';
 import { Badge, badges as badgesFor, fallbackBadge } from './codes';
@@ -37,6 +37,7 @@ interface Person {
 interface Schedule {
   dates: string[];
   employees: Person[];
+  left_out: { name: string; date: string; shift: string }[];
 }
 
 const button = 'px-4 py-2.5 rounded-lg border border-gray-300 bg-white text-sm font-semibold text-gray-900 hover:bg-gray-50 disabled:opacity-50';
@@ -325,6 +326,20 @@ export default function ScheduleView({ companyId, changes }: { companyId: string
       </div>
 
       {error && <div role="alert" className="bg-amber-50 border border-amber-200 text-amber-800 rounded-md px-4 py-3 text-sm">{error}</div>}
+
+      {!!dates.length && !!schedule?.left_out?.length && (
+        <div role="status" className="bg-amber-50 border border-amber-200 text-amber-800 rounded-md px-4 py-3 text-sm">
+          <p className="font-semibold">
+            {schedule.left_out.length === 1 ? '1 extra shift is' : `${schedule.left_out.length} extra shifts are`} left off because of an overlap or a gap under an hour.
+          </p>
+          <ul className="mt-1">
+            {schedule.left_out.slice(0, 5).map((x) => (
+              <li key={`${x.name}|${x.date}|${x.shift}`}>{x.name}: {x.shift} on {showDate(calendar, x.date)}</li>
+            ))}
+          </ul>
+          {schedule.left_out.length > 5 && <p>and {schedule.left_out.length - 5} more.</p>}
+        </div>
+      )}
 
       <p className="text-sm text-gray-600">Click days to select them (Shift-click for a block, or click a date to select the column), choose their shift, then save.</p>
 

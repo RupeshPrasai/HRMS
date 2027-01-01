@@ -272,6 +272,40 @@ export class ScheduleService implements OnModuleInit, OnApplicationBootstrap, On
     };
   }
 
+  /**
+   * Extra shifts the assignments give on these dates that are not on the roster because they
+   * would overlap another, so that someone can see it and put it right.
+   */
+  private async leftOut(companyId: string, dates: string[], people: Awaited<ReturnType<ScheduleService['members']>>) {
+    const now = today();
+    const days = dates.filter((d) => d > now && d < addDays(now, HORIZON_DAYS));
+    if (!days.length) return [];
+    const assignments = await this.prisma.shiftAssignment.findMany({ where: { company_id: companyId }, include: { rotation: true } });
+    if (!assignments.some((a) => a.slot > 1)) return [];
+
+    const [templates, byHand, holidays] = await Promise.all([
+      this.prisma.shiftTemplate.findMany({ where: { company_id: companyId } }),
+      this.prisma.scheduledShift.findMany({
+        where: { company_id: companyId, changed: true, date: { gte: fromDay(addDays(days[0], -1)), lte: fromDay(days[days.length - 1]) } },
+      }),
+      this.holidays.forDays(companyId, days, people),
+    ]);
+    const byId = new Map(templates.map((t) => [t.id, t]));
+    const { dropped } = planRoster({
+      rules: assignments.map(toRule),
+      people: people as Member[],
+      days,
+      holiday: (i, person) => !!holidays[i].get(person),
+      times: (id) => byId.get(id) as unknown as ShiftShape | undefined,
+      kept: byHand.map(toKept),
+    });
+    return dropped.map((d) => ({
+      name: people.find((p) => p.id === d.person)?.name ?? '',
+      date: d.date,
+      shift: byId.get(d.template_id!)?.name ?? '',
+    }));
+  }
+
   /** Each employee's days, with holidays marked. */
   async view(companyId: string, from: string, days: number) {
     if (!companyId || !isDay(from) || !Number.isInteger(days) || days < 1 || days > 42) {
@@ -292,6 +326,7 @@ export class ScheduleService implements OnModuleInit, OnApplicationBootstrap, On
     }
     return {
       dates,
+      left_out: await this.leftOut(companyId, dates, people),
       employees: people.map((p) => ({
         id: p.id,
         name: p.name,
